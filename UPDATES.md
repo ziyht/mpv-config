@@ -1,0 +1,43 @@
+# 更新记录 UPDATES
+
+> 配置变更时间线。**新条目加在最上面**,格式:日期 → 摘要 | 提交号。
+> 完整细节看 `git log`;本文件只留一行摘要。
+
+## 2026-11-09
+- 超屏源自动最大化窗口 `[auto_maximize]`(非全屏):profile-cond 比对 video-params 与 display-width/height 实时物理像素(阈值随屏幕自适应,14"/5K/外接屏自动切换),任一维度超出即 `window-maximized=yes`;`profile-restore=copy` 切片重触发。实测 4K→3456×1946@0.09s、720p 不触发、与 `auto-window-resize=no` 不冲突;macOS 该项单向(设 no 不还原,取消需手动) | 5ec4e75
+- 排查发现:profiles.conf / script-opts.conf 自 10-12 注释 include 后**未被 mpv 加载**(mpv 只自动读 mpv.conf),其中 profile 全部为死配置,生效的是 script-opts/ 目录;为避免 H2S-DTM(HDR转SDR)与 HDR-PQ 直通冲突,新 profile 按最小侵入写入 mpv.conf 内联 | (随 5ec4e75 附注)
+
+## 2026-11-08
+- FHDR 方案引擎定稿 | ba4e39e
+
+## 2026-10-17
+- FHDR v3:参数链修复 + Speed 样式滑块 | 75e0623
+- uosc UI 缩放 v5·终版:factor=max(1, osd物理高/1080) 纯线性等比,五档实测连续(1080→1.0 … 2820→2.61) | f3eb2f3
+- uosc UI 缩放曲线 v3:指数 2.98,5K 全屏精确 3.0;新增 dump-ui 维护通道 | ea75b0c
+- uosc UI 缩放曲线 v2:物理高幂曲线,5K 全屏精确 2.0 | c691251
+- uosc UI 双修复:全屏 UI 消失(conf 旧值迁移残留)+ UI 按窗口缩放注入;dump-state 维护通道 | f1522c9
+- uosc 5.1.1→5.13.0 升级:官方全量覆盖 + FHDR/Controls 定制重移植,conf 迁移 68 项 | 8309f39
+
+## 2026-10-15
+- sdrboost 运行态峰值设置持久化 | 4975dfd
+- HDR 彩虹波浪模式 v5(色相小相位差 + 亮度错峰跑马灯) | 336bf5d
+- HDR 彩虹按钮联动修正 v4(发光三层 blob 重写) | ba1190b
+- FHDR 按钮 HDR 源自适应 v3(PQ/HLG 源变 HDR 青色发光) | 43a7dee
+- FHDR UI 第二版:字母按钮 + 悬停滑块浮层(100–2000nit) | fefdf74
+- SDR 亮度增强 UI 化(sdrboost.lua,状态持久化) | 0035f11
+- SDR/HDR 分流定稿:五参数移入 [HDR-PQ] 条件 profile,修 SDR 偏暗过艳 | ab29d67
+- uosc 缩略图边框 2 物理 px(Timeline.lua 补丁,升级会被覆盖) | 199add6
+- thumbfast 缩略图修复:brew ffmpeg 无 zimg,zscale→mpv 原生 tonemap;黑框修复 | f7757a0
+
+## 2026-10-14
+- HDR 画质五参数定稿(refWhite=35+饱和8+clip+contrast 0.3) | 0dd1361
+- HDR 提亮定稿(盲测 B 胜:refWhite=50+gamma=10) | d65b0ea
+
+## 2026-10-13
+- HDR 最终方案:tone-mapping=st2094-10 + bt.2020/PQ/2000nit 直通 | 206c3c7
+
+## 2026-10-12
+- 恢复被 SVP 安装脚本覆盖的完整配置;gpu-next + target-colorspace-hint 启用 HDR 直通;hwdec=auto-copy 适配 SVP 插帧 | 24bd0a6
+
+## 2026-04-03
+- 初始提交 | 8d9ca5c
