@@ -168,13 +168,15 @@ function Controls:init_options()
 				end
 
 				local element = CycleButton:new('control_' .. i, {
-					render_order = self.render_order,
-					prop = params[2],
-					anchor_id = 'controls',
-					states = states,
-					tooltip = tooltip,
-				})
-				table_assign(control, {element = element, sizing = 'static', scale = 1, ratio = 1})
+						render_order = self.render_order,
+						prop = params[2],
+						anchor_id = 'controls',
+						states = states,
+						tooltip = tooltip,
+					})
+					-- 2026-11-13: 播放/暂停按钮放大 1.3×(主操作按钮,底边对齐向上生长,同 fhdr-speed 滑块先例);其余 cycle 按钮不受影响
+					local btn_scale = params[2] == 'pause' and 1.3 or 1
+					table_assign(control, {element = element, sizing = 'static', scale = btn_scale, ratio = 1})
 				if badge then self:register_badge_updater(badge, element) end
 			end
 		elseif kind == 'button' then
