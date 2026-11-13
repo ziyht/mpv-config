@@ -4,6 +4,7 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
+- auto_maximize 重写为 `scripts/auto_maximize.lua` 一次性判定（海涛实测反馈"时好时坏/四周黑边"定位收尾）：原 `[auto_maximize]` 条件 profile 的 cond 引用 `display-width/height`——**该属性实为当前窗口实时尺寸而非注释以为的屏幕物理分辨率**，4K 源最大化动画途中 display-height 瞬时超过视频高 → 条件翻假 → profile-restore 还原 → 窗口缩回 → 条件又真 → 死循环振荡（表现：窗口弹跳、uosc 边框在窗口态反复出现=黑边闪烁、时间线反复 obstructed=细条时有时无）。脚本改为 file-loaded 后 0.15s 与当时窗口一次性比较，超屏即 window-maximized=yes，之后不再干预——实测一次触发零振荡。mpv.conf 原 profile 注释保留存档。另 `window_border_size` 2→0 移除 uosc 窗口黑边框（海涛要求） | e2983d1
 - 细进度条根治（`progress=windowed`→`always`）：真正根因是 4K 视频→auto_maximize 自动最大化→windowed 语义下最大化/全屏**完全不显示**细条，且调小窗口会被 profile 再次最大化，故"小窗也看不到"。always 后最大化/全屏均显示。实测(4K 视频自动最大化态,dump 无扰动抓取)：细条渲染 ✓ 贴底距底=0 ✓ 收起保底 alpha 3F/8C=0.75/0.45 ✓。同场三修齐活：贴底补丁(窗口态消除 border 带)+收起可见性(暗画面)。另：此前"15px 空隙"测量系解析错误(顶边当底边)，窗口态实际仅 ~4-7px | a0e8a0c
 - 细进度条双修复（海涛反馈"分辨率高就看不到/下面空一截"，定位两因叠加）：①**贴底**——Timeline `by` 原被 uosc window_border 顶起（border 带 ×scale，4K 最大化窗 ~15px 空隙最明显），改 `by=display.height` 恒贴底，实测距底 0；②**暗画面可见**——收起态轨道透明度随收起渐进 0.4→0.75、发丝线 0.28→0.45（黑背景靠发丝线、亮背景靠深轨道保底），展开悬停仍玻璃态。排查弯路记录:高分辨率→auto_maximize→窗口最大化→放大 v6 scale 使 border 带同比例放大是"大窗才明显"的根源 | 21b6046
 - 进度条颜色随 HDR 状态（与 FHDR 按钮色彩语言一致，海涛需求）：HDR 源(pq/hlg)→青、FHDR 开→橙、常态→白，播放头细条与悬停态同步变色；状态切换由 Fhdr 按钮已有的 observer 触发全局重绘驱动。**连带修掉 ASS BGR 序 bug**：ass.lua 的 color 是原样写入 &H..&（BGR 序），此前(含 10 月 Fhdr.lua)传 RGB 字面量导致色相反转——橙描边实际渲染成蓝、青描边成桃色；本次 Timeline(橙 3fb1ff/青 ffe37f)与 Fhdr 两处描边(rgb_to_bgr 包裹)均修正。实测 dump：SDR+FHDR开=1c&H3fb1ff ✓、HDR 源(DV 真 4K 片)=1c&Hffe37f ✓、关闭态=ffffff ✓ | 99fc155
