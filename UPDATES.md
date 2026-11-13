@@ -4,6 +4,7 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
+- 菜单/播放列表可读性双修：①字体 `menu_item_height` 20→30(菜单项字号 19→29px 物理,+52%;所有 uosc 菜单含字幕/音轨/播放列表共用此旋钮,一处生效);②播放列表排序改 Finder 同序——autoload.lua 新增 findersort:经 /usr/bin/osascript JXA 调 `localizedStandardCompare:`(Finder 同款 API:数字感知+中文拼音),文件名走临时文件免转义,失败/数量不符回退 alphanumsort。踩坑:mp.command_native subprocess 必须 name= 命名形式;JXA console.log 输出走 stderr 需 capture_stderr。实测 6 文件(3 中文+file1/2/10):播放列表序与 Finder 基准逐位一致(花泽香菜→万人齐唱→周杰伦→file1→file2→file10),零回退 | d134fd8
 - UI 全局玻璃化(时间线之外的黑色背景全数处理)：滑块轨道(speed/fhdr-speed/volume)0.9·0.6→0.35(拖动时仍暂态全实心)；☰菜单面板 1.0→0.7 + Menu.lua 补丁加 ~1px 白色玻璃描边；菜单幕布 0.8→0.4(开菜单不再黑屏压暗)；tooltip 1.0→0.7；顶栏标题底 1.0→0.55；子菜单 0.4/控件栏 0(透明)本来就对。全部经 opacity= conf 行(升级安全),仅菜单描边是源码补丁(升级覆盖需重打)。实测 ASS alpha:菜单 &H4C&=0.70/幕布 &HDE&=补间×0.4/轨道 &HA5&=0.35,补间值反推与设计值唯一吻合 | aa59daa
 - 时间线玻璃效果(macOS vibrancy 风格)：`opacity.timeline` 0.9→0.4 半透明底(视频透出 60%) + Timeline.lua 补丁加顶部白色发丝线(0.28×~2物理px)与底部压暗带(0.18×底部35%高,避开进度列不遮挡进度条)——解决悬停展开时全黑。实测(合成 mouse 事件悬停+dump-ui ASS 解码):展开/收起两态三层齐全,alpha &H99&/&HB7&/&HD1& 与设计值 0.40/0.28/0.18 精确一致;进度线/时间戳/缩略图不受影响。Timeline.lua 补丁升级会被覆盖(同 199add6) | 6ce46a7
 - uosc 全中文化：`languages=slang,en`→`zh-hans`(官方简体翻译文件 intl/zh-hans.json,97 条;此前 slang=chs 无对应文件静默回退英文)——按钮悬停提示/☰菜单/OSD 消息全覆盖,零源码补丁不怕升级；统计按钮补 `?统计信息` tooltip,FHDR 按钮补悬停提示(左键推进/右键方案)。实测:菜单项全中文(字幕/音频轨道/流媒体品质/播放列表/章节/导航/工具/退出),idle 屏"拖放文件或 URLs 到此处进行播放",零报错 | 70dc0ee
