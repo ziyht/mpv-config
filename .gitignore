@@ -1,2 +1,3 @@
 .DS_Store
-script-opts/sdrboost.state
+# 约定(2026-11-13): 脚本运行态持久化一律写 script-opts/<name>.state(自动被忽略);conf 只做首次启动默认值,运行中不得写回
+script-opts/*.state

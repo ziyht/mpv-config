@@ -4,7 +4,8 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
-- sdrboost 状态持久化与配置分离：运行态(enabled/peak/scheme)改写 script-opts/sdrboost.state(git 忽略)，sdrboost.conf 降级为首次启动默认值、运行中不再写回——UI 操作不再弄脏 git 工作区，conf 注释也不会被整文件重写抹掉；加载顺序 conf 默认值 ← state 覆盖；当前方案2(贴/530nit)已迁入 state | (本次提交)
+- sdrboost 状态持久化与配置分离：运行态(enabled/peak/scheme)改写 script-opts/sdrboost.state(git 忽略)，sdrboost.conf 降级为首次启动默认值、运行中不再写回——UI 操作不再弄脏 git 工作区，conf 注释也不会被整文件重写抹掉；加载顺序 conf 默认值 ← state 覆盖；当前方案2(贴/530nit)已迁入 state | 694d452
+- 立约定：此后脚本运行态(UI 状态等)持久化一律用 script-opts/<name>.state，.gitignore 已换 *.state 通配自动覆盖；conf 永远只做首次启动默认值 | 31cb4e2
 
 ## 2026-11-09
 - 超屏源自动最大化窗口 `[auto_maximize]`(非全屏):profile-cond 比对 video-params 与 display-width/height 实时物理像素(阈值随屏幕自适应,14"/5K/外接屏自动切换),任一维度超出即 `window-maximized=yes`;`profile-restore=copy` 切片重触发。实测 4K→3456×1946@0.09s、720p 不触发、与 `auto-window-resize=no` 不冲突;macOS 该项单向(设 no 不还原,取消需手动) | 5ec4e75
