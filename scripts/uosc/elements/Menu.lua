@@ -1410,6 +1410,8 @@ function Menu:render()
 			color = bg,
 			opacity = menu_opacity * config.opacity.menu,
 			radius = state.radius > 0 and math.min(state.radius + self.padding, state.radius * 3) or 0,
+			-- 2026-11-13: 玻璃描边(macOS 菜单风格),配合 opacity.menu=0.7 半透明底;升级覆盖会丢
+			border = math.max(1, round(state.scale / 2)), border_color = 'ffffff',
 		})
 
 		if is_parent then
