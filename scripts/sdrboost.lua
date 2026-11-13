@@ -1,6 +1,8 @@
 -- sdrboost.lua (2026-10-16)
 -- SDR→HDR 亮度增强：uosc 按钮开关 + 峰值步进，配合 [HDR-PQ] profile 自动分流
--- 状态持久化在 script-opts/sdrboost.conf（enabled / peak），重启自动恢复
+-- 状态持久化在 script-opts/sdrboost.state（enabled / peak / scheme，git 忽略，重启自动恢复）
+-- script-opts/sdrboost.conf 只作首次启动默认值，运行中不再写回
+-- （2026-11-13 分离：之前写回 conf 会弄脏 git 工作区，且整文件重写会抹掉 conf 里的手写注释）
 -- 用法：
 --   uosc 按钮: cycle user-data/sdrboost/enabled（开关）
 --   script-message sdrboost-peak +100 / -100（步进峰值）
@@ -11,7 +13,24 @@
 
 local settings = { enabled = true, peak = 1600, scheme = 1 }   -- 兜底默认
 local opts = require 'mp.options'
-opts.read_options(settings, 'sdrboost')
+opts.read_options(settings, 'sdrboost')   -- conf 仅提供默认值
+local STATE_PATH = mp.command_native({'expand-path', '~~/script-opts/sdrboost.state'})
+
+-- 运行态覆盖（2026-11-13）：state 文件（git 忽略）存在则覆盖 conf 默认值
+local function load_state()
+    local f = io.open(STATE_PATH, 'r')
+    if not f then return end
+    for line in f:lines() do
+        local k, v = line:match('^%s*(%w+)%s*=%s*(.-)%s*$')
+        if k == 'enabled' then settings.enabled = (v == 'yes')
+        elseif k == 'peak' then settings.peak = tonumber(v) or settings.peak
+        elseif k == 'scheme' then settings.scheme = tonumber(v) or settings.scheme
+        end
+    end
+    f:close()
+end
+load_state()
+
 settings.peak = math.max(100, math.min(2000, tonumber(settings.peak) or 1600))
 settings.scheme = math.max(1, math.min(3, tonumber(settings.scheme) or 1))
 
@@ -69,8 +88,7 @@ local function gamma_is_hdr(g)
 end
 
 local function save_state()
-    local path = mp.command_native({'expand-path', '~~/script-opts/sdrboost.conf'})
-    local f = io.open(path, 'w')
+    local f = io.open(STATE_PATH, 'w')
     if f then
         f:write(string.format('enabled=%s\npeak=%d\nscheme=%d\n',
             settings.enabled and 'yes' or 'no', settings.peak, settings.scheme))
