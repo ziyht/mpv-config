@@ -4,6 +4,7 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
+- uosc 布局微调：FHDR 按钮+峰值滑块改为右停靠——滑块与 shuffle 之间的弹性 space 换成固定 gap,FHDR 块与右侧按钮组(随机/循环/统计/全屏)连成一体贴右缘；速度滑块两侧的弹性 space 吸收全部剩余宽度。960 窗实测:FHDR贴@524 → 2000nit滑块 → shuffle@746 紧邻无缝,1x 速度滑块居中@397 | e4831b6
 - uosc 控件栏布局重排(方案一·传输聚类)：prev/play/next/items 四件套成组移到左侧紧邻菜单,字幕/音轨/条件项随其后；速度滑块、FHDR贴+FHDR峰值滑块保持中段；shuffle/双循环/统计移到右尾,全屏保持最右锚点——修复"播放键最左、上下集最右"的动线割裂。真实播放态 dump-ui 实测:坐标顺序全部符合,播放/时间线/音量/FHDR发光渲染正常 | 59dedde
 - FHDR 快捷键逻辑：F1/F2/F3 新语义"直选并开启；开着且按的正是当前方案 → 直接关闭"(新命令 sdrboost-scheme-toggle,与按钮四态链同构)；右键菜单仍走 sdrboost-scheme 纯直选,点当前项不关——键盘/UI 语义分离。7 场景实测:重复按当前方案=关、关态按键=开对应方案、菜单点当前项不关 | 68fa1c0
 - sdrboost 状态持久化与配置分离：运行态(enabled/peak/scheme)改写 script-opts/sdrboost.state(git 忽略)，sdrboost.conf 降级为首次启动默认值、运行中不再写回——UI 操作不再弄脏 git 工作区，conf 注释也不会被整文件重写抹掉；加载顺序 conf 默认值 ← state 覆盖；当前方案2(贴/530nit)已迁入 state | 694d452
