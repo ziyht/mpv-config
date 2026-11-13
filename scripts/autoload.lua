@@ -166,6 +166,51 @@ local autoloaded = nil
 local added_entries = {}
 local autoloaded_dir = nil
 
+-- 2026-11-13: 与 macOS Finder 同序的排序 —— localizedStandardCompare:(数字感知 + 本地化,中文按拼音),
+-- 经 /usr/bin/osascript JXA 调 Foundation 实现(绝对路径,SVP 受限 PATH 亦可用);任何失败回退 alphanumsort。
+-- 文件名经临时文件传递,规避引号转义;osascript 一次性开销 ~0.3s/目录。
+local function findersort(filenames)
+    if #filenames < 2 then return filenames end
+    local tmp = os.tmpname()
+    local f = io.open(tmp, 'w')
+    if not f then return alphanumsort(filenames) end
+    f:write(table.concat(filenames, '\n'))
+    f:close()
+    local js = table.concat({
+        'ObjC.import("Cocoa");',
+        'var s=$.NSString.stringWithContentsOfFileEncodingError(',
+        '"' .. tmp .. '",$.NSUTF8StringEncoding,null);',
+        'var a=s.componentsSeparatedByString("\\n");',
+        'var r=a.sortedArrayUsingSelector("localizedStandardCompare:");',
+        'console.log(ObjC.unwrap(r.componentsJoinedByString("\\n")));',
+    })
+    local r = mp.command_native({
+        name = 'subprocess',
+        args = {'/usr/bin/osascript', '-l', 'JavaScript', '-e', js},
+        capture_stdout = true,
+        capture_stderr = true,  -- JXA console.log 输出走 stderr(osascript 怪癖)
+        playback_only = false,
+    })
+    os.remove(tmp)
+    -- console.log 在 JXA 下写 stderr,故优先取 stderr
+    local out = (r and r.stderr and #r.stderr > 0) and r.stderr
+        or (r and r.stdout or '')
+    if r and r.status == 0 and #out > 0 then
+        local sorted, n = {}, 0
+        for line in out:gmatch('[^\n]+') do
+            n = n + 1
+            sorted[n] = line
+        end
+        -- 数量必须一致(防截断/污染),否则回退
+        if n == #filenames then
+            for i = 1, n do filenames[i] = sorted[i] end
+            return filenames
+        end
+    end
+    msg.warn('findersort: osascript 失败,回退 alphanumsort')
+    return alphanumsort(filenames)
+end
+
 function scan_dir(path, current_file, dir_mode, separator, dir_depth, total_files, extensions)
     if dir_depth == MAXDIRSTACK then
         return
@@ -189,8 +234,8 @@ function scan_dir(path, current_file, dir_mode, separator, dir_depth, total_file
     table.filter(dirs, function(d)
         return not ((o.ignore_hidden and string.match(d, "^%.")))
     end)
-    alphanumsort(files)
-    alphanumsort(dirs)
+    findersort(files)
+    findersort(dirs)
 
     for i, file in ipairs(files) do
         files[i] = prefix .. file
