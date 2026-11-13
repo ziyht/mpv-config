@@ -173,6 +173,9 @@ function FhdrButton:render()
 		})
 	end
 
+	-- 2026-11-13: 悬停中文提示(与 uosc 全中文化配套)
+	if is_hover then ass:tooltip(self, 'FHDR 亮度增强 · 左键:推进(关/冲/贴/通) · 右键:方案') end
+
 	return ass
 end
 
