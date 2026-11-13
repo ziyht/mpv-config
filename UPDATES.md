@@ -4,6 +4,7 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
+- 进度条颜色随 HDR 状态（与 FHDR 按钮色彩语言一致，海涛需求）：HDR 源(pq/hlg)→青、FHDR 开→橙、常态→白，播放头细条与悬停态同步变色；状态切换由 Fhdr 按钮已有的 observer 触发全局重绘驱动。**连带修掉 ASS BGR 序 bug**：ass.lua 的 color 是原样写入 &H..&（BGR 序），此前(含 10 月 Fhdr.lua)传 RGB 字面量导致色相反转——橙描边实际渲染成蓝、青描边成桃色；本次 Timeline(橙 3fb1ff/青 ffe37f)与 Fhdr 两处描边(rgb_to_bgr 包裹)均修正。实测 dump：SDR+FHDR开=1c&H3fb1ff ✓、HDR 源(DV 真 4K 片)=1c&Hffe37f ✓、关闭态=ffffff ✓ | 99fc155
 - 顶栏标题字体再加大：`top_bar_size` 32→40——标题字号恒为 size×scale/2，故 1080+osd 窗=40px(20pt)、小窗随 v6 等比(960×540 窗=30px,15pt)、全屏≈105px 物理。实测小窗 dump fs30 与公式精确吻合 | 8b9b67b
 - 播放/暂停按钮放大 1.3×（主操作按钮，海涛需求）：Controls.lua cycle 分支特判 `prop==pause` 给 scale 1.3（配置语法不支持每按钮缩放故走源码）；底边对齐向上生长(同 fhdr-speed 滑块 scale 1.3 先例)，其余按钮不受影响。实测 dump：play/pause 图标 fs27 vs 其他 fs21=1.29×(取整) ✓ | f922878
 - 播放按钮图标改"动作约定"(YouTube/iOS 惯例)：播放中显示 ⏸(按下=暂停)、暂停显示 ▶(按下=播放)；原配置为"状态约定"(播放中显 ▶)看着反。实测暂停态 dump=play_circle、播放态=pause_circle ✓ | 6b2d3cd
