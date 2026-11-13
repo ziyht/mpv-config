@@ -276,6 +276,16 @@ function Timeline:render()
 	ass:rect_cw(fax, bay, fbx, fay) --above progress
 	ass:draw_stop()
 
+	-- 2026-11-13: macOS 玻璃效果——半透明底(透明度由 opacity.timeline 提供,conf=0.4) + 顶部高光发丝线 + 底部压暗带
+	-- 底部压暗避开进度列(fax..fbx),不遮挡进度条;升级覆盖 uosc 会丢此补丁(同 Timeline 边框补丁,见 UPDATES)
+	do
+		local hairline_h = math.max(1, round(0.75 * state.scale))
+		local shade_h = round(size * 0.35)
+		ass:rect(bax, bay, bbx, bay + hairline_h, {color = 'ffffff', opacity = 0.28})
+		ass:rect(bax, bby - shade_h, fax, bby, {color = '000000', opacity = 0.18})
+		ass:rect(fbx, bby - shade_h, bbx, bby, {color = '000000', opacity = 0.18})
+	end
+
 	-- Progress
 	local function draw_progress()
 		ass:rect(fax, fay, fbx, fby, {opacity = config.opacity.position})
