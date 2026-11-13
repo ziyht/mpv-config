@@ -288,7 +288,18 @@ function Timeline:render()
 
 	-- Progress
 	local function draw_progress()
-		ass:rect(fax, fay, fbx, fby, {opacity = config.opacity.position})
+		-- 2026-11-13: 进度条颜色随 HDR 状态(与 FHDR 按钮色彩语言一致,海涛需求)
+		-- HDR 源(pq/hlg)→青(同 Fhdr COLOR_HDR,优先);FHDR 开→橙(同 COLOR_ON);常态→默认前景色
+		-- 注意: ASS &H..& 为 BGR 序,此处直接写转换后的 BGR(橙 ffb13f→3fb1ff,青 7fe3ff→ffe37f)
+		-- 状态变化时 Fhdr 按钮的 observer 已触发全局重绘,此处无需额外观察
+		local color
+		local gamma = mp.get_property('video-params/gamma')
+		if gamma == 'pq' or gamma == 'arib-std-b67' then
+			color = 'ffe37f' -- 青 7fe3ff 的 BGR
+		elseif mp.get_property_bool('user-data/sdrboost/enabled') then
+			color = '3fb1ff' -- 橙 ffb13f 的 BGR
+		end
+		ass:rect(fax, fay, fbx, fby, {color = color or fg, opacity = config.opacity.position})
 	end
 
 	-- Youtube heatmap

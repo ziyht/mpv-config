@@ -142,10 +142,11 @@ function FhdrButton:render()
 		if config.opacity.controls > 0 or is_hover then
 			ass:rect(self.ax + 2, self.ay + 2, self.bx - 2, self.by - 2, {
 				color = '000000', radius = state.radius, opacity = 0,
-				border = 1.5, border_color = COLOR_HDR,
+				border = 1.5, border_color = rgb_to_bgr(COLOR_HDR),
 			})
 		end
 		-- 彩虹波浪（HDR 源指示，与开关无关）
+		-- 2026-11-13 修: 描边色补 RGB→BGR(原 bug:橙色描边渲染成蓝/青描边成桃色)
 		local t = mp.get_time()
 		local letters = {'H', 'D', 'R'}
 		local spacing = self.font_size * 0.64
@@ -161,7 +162,7 @@ function FhdrButton:render()
 		ass:rect(self.ax + 2, self.ay + 2, self.bx - 2, self.by - 2, {
 			color = '000000', radius = state.radius,
 			opacity = 0,
-			border = 1.5, border_color = COLOR_ON,
+			border = 1.5, border_color = rgb_to_bgr(COLOR_ON),
 		})
 		glow_txt(ass, x, y, self.font_size, 'FHDR' .. scheme_label, COLOR_ON)
 	else
