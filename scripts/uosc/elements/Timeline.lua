@@ -60,9 +60,13 @@ function Timeline:update_dimensions()
 	self.font_size = math.floor(math.min((self.size + 60 * state.scale) * 0.2, self.size * 0.96) * options.font_scale)
 	local window_border_size = Elements:v('window_border', 'size', 0)
 	self.ax = window_border_size
-	self.ay = display.height - window_border_size - self.size - self.top_border
+	-- 2026-11-13: 时间线垂直贴底(海涛需求:最底细进度条无论如何贴住底边)
+	-- 原 by = display.height - window_border_size 使收起细条与窗口底边隔着 border 带
+	-- (window_border_size=2 × scale:大窗 ~7px/小窗 ~4px,放大窗口后明显"空一截");
+	-- 现垂直方向吃进 border 带,水平仍留侧边框;WindowBorder 底部线被时间线覆盖
+	self.ay = display.height - self.size - self.top_border
 	self.bx = display.width - window_border_size
-	self.by = display.height - window_border_size
+	self.by = display.height
 	self.width = self.bx - self.ax
 	self.chapter_size = math.max((self.by - self.ay) / 10, 3)
 	self.chapter_size_hover = self.chapter_size * 2
@@ -266,10 +270,16 @@ function Timeline:render()
 	end
 
 	-- Background
+	-- 2026-11-13: 收起态可见性保障——细条(slim)时轨道加深至 0.75、发丝线提亮至 0.45,
+	-- 防止暗画面/黑边视频下 40% 玻璃轨道融入背景(海涛需求:最底进度条无论如何可见);
+	-- 展开悬停时恢复玻璃值(opacity.timeline=0.4/发丝线0.28),随展开动画平滑过渡
+	local size_range = math.max(1, self.size - progress_size)
+	local slim_t = 1 - clamp(0, (size - progress_size) / size_range, 1)
+	local track_opacity = config.opacity.timeline + (0.75 - config.opacity.timeline) * slim_t
 	ass:new_event()
 	ass:pos(0, 0)
 	ass:append('{\\rDefault\\an7\\blur0\\bord0\\1c&H' .. bg .. '}')
-	ass:opacity(config.opacity.timeline)
+	ass:opacity(track_opacity)
 	ass:draw_start()
 	ass:rect_cw(bax, bay, fax, bby) --left of progress
 	ass:rect_cw(fbx, bay, bbx, bby) --right of progress
@@ -281,7 +291,8 @@ function Timeline:render()
 	do
 		local hairline_h = math.max(1, round(0.75 * state.scale))
 		local shade_h = round(size * 0.35)
-		ass:rect(bax, bay, bbx, bay + hairline_h, {color = 'ffffff', opacity = 0.28})
+		-- 发丝线随收起态提亮(0.28→0.45),纯黑背景下靠它保底可见
+		ass:rect(bax, bay, bbx, bay + hairline_h, {color = 'ffffff', opacity = 0.28 + 0.17 * slim_t})
 		ass:rect(bax, bby - shade_h, fax, bby, {color = '000000', opacity = 0.18})
 		ass:rect(fbx, bby - shade_h, bbx, bby, {color = '000000', opacity = 0.18})
 	end
