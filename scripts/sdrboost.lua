@@ -6,6 +6,7 @@
 -- 用法：
 --   uosc 按钮: cycle user-data/sdrboost/enabled（开关）
 --   script-message sdrboost-peak +100 / -100（步进峰值）
+--   F1/F2/F3: sdrboost-scheme-toggle 1/2/3（2026-11-13 直选+开启；重复按当前方案=直接关闭）
 -- 行为：
 --   开 + SDR 源   → inverse-tone-mapping=yes + target-trc=pq + target-peak=<peak>
 --   开 + HDR 源   → 不干预（交给 mpv.conf 的 [HDR-PQ] profile），OSD 提示
@@ -204,6 +205,32 @@ mp.register_script_message('sdrboost-scheme', function(arg)
     local s = SCHEMES[settings.scheme]
     osd('FHDR方案[' .. s.label .. '] ' .. s.osd, true)
     schedule_visual_refresh()
+end)
+
+-- 键盘直选(2026-11-13 海涛需求): sdrboost-scheme-toggle <1-3> —— F1/F2/F3 专用
+-- 按当前方案键 = 直接关闭(与按钮四态链"通后再按=关"同构);未开/异方案 = 直选并开启。
+-- 右键菜单仍走 sdrboost-scheme(纯直选,点当前项不关),两条语义分离。
+mp.register_script_message('sdrboost-scheme-toggle', function(arg)
+    local n = math.max(1, math.min(3, tonumber(arg) or 1))
+    -- 以 user-data 为真源(同 cycle: 防 video-reload 重入窗口内 settings 分裂)
+    local cur = tonumber(mp.get_property('user-data/sdrboost/scheme')) or settings.scheme or 1
+    if settings.enabled and cur == n then
+        -- 重复按当前方案 → 关
+        settings.enabled = false
+        save_state()
+        refresh()
+        osd('FHDR 关闭', true)
+    else
+        -- 未开或异方案 → 直选 + 开启(等价 sdrboost-scheme N)
+        settings.enabled = true
+        settings.scheme = n
+        save_state()
+        sync_user_data()
+        refresh()
+        local s = SCHEMES[n]
+        osd('FHDR方案[' .. s.label .. '] ' .. s.osd, true)
+        schedule_visual_refresh()
+    end
 end)
 
 -- 四态推进: 关→冲→贴→通→关 线性链 (海涛定: 左键单击在"关掉和三个模式"间循环)

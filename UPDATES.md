@@ -4,6 +4,7 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
+- FHDR 快捷键逻辑：F1/F2/F3 新语义"直选并开启；开着且按的正是当前方案 → 直接关闭"(新命令 sdrboost-scheme-toggle,与按钮四态链同构)；右键菜单仍走 sdrboost-scheme 纯直选,点当前项不关——键盘/UI 语义分离。7 场景实测:重复按当前方案=关、关态按键=开对应方案、菜单点当前项不关 | 227770d
 - sdrboost 状态持久化与配置分离：运行态(enabled/peak/scheme)改写 script-opts/sdrboost.state(git 忽略)，sdrboost.conf 降级为首次启动默认值、运行中不再写回——UI 操作不再弄脏 git 工作区，conf 注释也不会被整文件重写抹掉；加载顺序 conf 默认值 ← state 覆盖；当前方案2(贴/530nit)已迁入 state | 694d452
 - 立约定：此后脚本运行态(UI 状态等)持久化一律用 script-opts/<name>.state，.gitignore 已换 *.state 通配自动覆盖；conf 永远只做首次启动默认值 | 8965453
 
