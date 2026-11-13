@@ -4,6 +4,7 @@
 > 完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-11-13
+- UI 缩放 v6（下限 1080→810，海涛选档）：`window_factor = max(0.75, osd高/1080)`——常用窗口区间(810-1080 osd，即 405-540 逻辑高)原全压在 v5 下限区观感"字号不动"，现纳入线性等比；小窗(≤810 osd)最小 factor 0.75≈菜单 13pt 标准字号；全屏 2.61 与上部斜率不变。实测四档 dump-state：540→0.750(下限)/810→0.750(边界)/1216→1.126/1440→1.333，运行时 resize 实时跟随。main.lua 补丁(续 v5)，升级覆盖需重打 | 6ee01d1
 - 字体二次加大：菜单/播放列表项 29→35px(`menu_item_height` 30→36,菜单标题随行);顶栏文件名标题 20→32px(`top_bar_size` 20→32——原公式 floor((size×scale−size×scale/2)) 使其成为全 UI 最小字,现与菜单字号成比例)。实测 dump:菜单项 \fs35×6、顶栏标题 \fs32(「无文件」亦随中文化) | e906064
 - 菜单/播放列表可读性双修：①字体 `menu_item_height` 20→30(菜单项字号 19→29px 物理,+52%;所有 uosc 菜单含字幕/音轨/播放列表共用此旋钮,一处生效);②播放列表排序改 Finder 同序——autoload.lua 新增 findersort:经 /usr/bin/osascript JXA 调 `localizedStandardCompare:`(Finder 同款 API:数字感知+中文拼音),文件名走临时文件免转义,失败/数量不符回退 alphanumsort。踩坑:mp.command_native subprocess 必须 name= 命名形式;JXA console.log 输出走 stderr 需 capture_stderr。实测 6 文件(3 中文+file1/2/10):播放列表序与 Finder 基准逐位一致(花泽香菜→万人齐唱→周杰伦→file1→file2→file10),零回退 | d134fd8
 - UI 全局玻璃化(时间线之外的黑色背景全数处理)：滑块轨道(speed/fhdr-speed/volume)0.9·0.6→0.35(拖动时仍暂态全实心)；☰菜单面板 1.0→0.7 + Menu.lua 补丁加 ~1px 白色玻璃描边；菜单幕布 0.8→0.4(开菜单不再黑屏压暗)；tooltip 1.0→0.7；顶栏标题底 1.0→0.55；子菜单 0.4/控件栏 0(透明)本来就对。全部经 opacity= conf 行(升级安全),仅菜单描边是源码补丁(升级覆盖需重打)。实测 ASS alpha:菜单 &H4C&=0.70/幕布 &HDE&=补间×0.4/轨道 &HA5&=0.35,补间值反推与设计值唯一吻合 | aa59daa
