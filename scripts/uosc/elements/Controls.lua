@@ -198,7 +198,7 @@ function Controls:init_options()
 				local element = Speed:new({anchor_id = 'controls', render_order = self.render_order})
 				local scale = tonumber(params[1]) or 1.3
 				table_assign(control, {
-					element = element, sizing = 'dynamic', scale = scale, ratio = 3.5, ratio_min = 2,
+					element = element, sizing = 'dynamic', scale = scale, ratio = 3.5, ratio_min = 2, slider_base = scale, -- 2026-12-11: 滑块高度分档的基准倍数（见 update_dimensions）
 				})
 			else
 				msg.error('there can only be 1 speed slider')
@@ -218,7 +218,7 @@ function Controls:init_options()
 			if not Elements.fhdr_speed then
 				local FhdrSpeed = require('elements/FhdrSpeed')
 				local element = FhdrSpeed:new({anchor_id = 'controls', render_order = self.render_order})
-				table_assign(control, {element = element, sizing = 'dynamic', scale = 1.3, ratio = 3.5, ratio_min = 2})
+				table_assign(control, {element = element, sizing = 'dynamic', scale = 1.3, ratio = 3.5, ratio_min = 2, slider_base = 1.3})
 			else
 				msg.error('there can only be 1 fhdr-speed slider')
 			end
@@ -334,10 +334,18 @@ end
 
 function Controls:update_dimensions()
 	local window_border = Elements:v('window_border', 'size', 0)
-	local size = round(options.controls_size * state.scale)
-	local spacing = round(options.controls_spacing * state.scale)
-	local margin = round(options.controls_margin * state.scale)
+	local size = round(options.controls_size * (state.controls_scale or state.scale))
+	local spacing = round(options.controls_spacing * (state.controls_scale or state.scale))
+	local margin = round(options.controls_margin * (state.controls_scale or state.scale))
 
+	-- 2026-12-11 patch: 速度 / 补帧速度滑块高度按 speed_slider_size_tiers 分档（档位值 = 滑块高度 pt）
+	-- 未配置时保持 controls 串里写的倍数（默认行高 × 1.3）
+	for _, control in ipairs(self.layout) do
+		if control.slider_base then
+			control.scale = (state.speed_scale or size * control.slider_base / options.controls_size)
+				* options.controls_size / size
+		end
+	end
 	-- Disable when not enough space
 	local available_space = display.height - window_border * 2 - Elements:v('top_bar', 'size', 0)
 		- Elements:v('timeline', 'size', 0)

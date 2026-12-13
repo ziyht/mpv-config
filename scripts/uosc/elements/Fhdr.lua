@@ -91,7 +91,7 @@ function FhdrButton:init(id, props)
 end
 
 function FhdrButton:on_coordinates()
-	self.font_size = round((self.by - self.ay) * 0.42)
+	self.font_size = round(state.fhdr_font_size or (self.by - self.ay) * 0.42)
 	self.width = self.bx - self.ax  -- 'FHDR|冲' 布局用
 end
 
@@ -103,7 +103,8 @@ function FhdrButton:render()
 	-- 2026-10-17: label 由 scheme 数字在本地映射(中文经 user-data 会被 mpv0.41 弄脏带引号)
 	local SCHEME_LABELS = {[1] = '冲', [2] = '贴', [3] = '通'}
 	local scheme_label = SCHEME_LABELS[tonumber(mp.get_property('user-data/sdrboost/scheme')) or 1] or '冲'
-	local is_hover = self.proximity_raw == 0
+	-- 2026-12-12: uosc 5.13 起光标在矩形内部时 proximity_raw 为负值(到最近边的距离取负), 原 `== 0` 永不成立 → 悬停高亮/提示失效
+	local is_hover = self.proximity_raw <= 0
 	-- HDR 源检测：按钮变彩色 'HDR' + 发光，忽略 sdrboost 开关（升压对 HDR 无意义）
 	local src_gamma = mp.get_property('video-params/gamma')
 	local is_hdr_src = src_gamma == 'pq' or src_gamma == 'arib-std-b67'
@@ -132,7 +133,7 @@ function FhdrButton:render()
 	if is_hover or config.opacity.controls > 0 then
 		ass:rect(self.ax, self.ay, self.bx, self.by, {
 			color = is_hover and 'ffffff' or '000000',
-			radius = state.radius,
+			radius = radius_of(state.controls_scale or state.scale),
 			opacity = visibility * (is_hover and 0.15 or config.opacity.controls),
 		})
 	end
@@ -141,7 +142,7 @@ function FhdrButton:render()
 	if is_hdr_src then
 		if config.opacity.controls > 0 or is_hover then
 			ass:rect(self.ax + 2, self.ay + 2, self.bx - 2, self.by - 2, {
-				color = '000000', radius = state.radius, opacity = 0,
+				color = '000000', radius = radius_of(state.controls_scale or state.scale), opacity = 0,
 				border = 1.5, border_color = rgb_to_bgr(COLOR_HDR),
 			})
 		end
@@ -160,7 +161,7 @@ function FhdrButton:render()
 	elseif is_enabled then
 		-- 开启: 'FHDR冲' 直接连排(无任何分隔符号)
 		ass:rect(self.ax + 2, self.ay + 2, self.bx - 2, self.by - 2, {
-			color = '000000', radius = state.radius,
+			color = '000000', radius = radius_of(state.controls_scale or state.scale),
 			opacity = 0,
 			border = 1.5, border_color = rgb_to_bgr(COLOR_ON),
 		})
@@ -175,7 +176,7 @@ function FhdrButton:render()
 	end
 
 	-- 2026-11-13: 悬停中文提示(与 uosc 全中文化配套)
-	if is_hover then ass:tooltip(self, 'FHDR 亮度增强 · 左键:推进(关/冲/贴/通) · 右键:方案') end
+	if is_hover then ass:tooltip(self, 'FHDR 亮度增强 · 左键:推进(关/冲/贴/通) · 右键:方案', {scale = state.controls_scale or state.scale}) end
 
 	return ass
 end
@@ -212,7 +213,8 @@ function SchemeButton:render()
 	local SCHEME_LABELS = {[1] = '冲', [2] = '贴', [3] = '通'}
 	local label = SCHEME_LABELS[tonumber(mp.get_property('user-data/sdrboost/scheme')) or 1] or '冲'
 	local fhdr_on = mp.get_property_bool('user-data/sdrboost/enabled')
-	local is_hover = self.proximity_raw == 0
+	-- 2026-12-12: uosc 5.13 起光标在矩形内部时 proximity_raw 为负值(到最近边的距离取负), 原 `== 0` 永不成立 → 悬停高亮/提示失效
+	local is_hover = self.proximity_raw <= 0
 
 	cursor:zone('primary_down', self, function() self._click() end)
 
@@ -221,7 +223,7 @@ function SchemeButton:render()
 	if is_hover or config.opacity.controls > 0 then
 		ass:rect(self.ax, self.ay, self.bx, self.by, {
 			color = is_hover and 'ffffff' or '000000',
-			radius = state.radius,
+			radius = radius_of(state.controls_scale or state.scale),
 			opacity = visibility * (is_hover and 0.15 or config.opacity.controls),
 		})
 	end

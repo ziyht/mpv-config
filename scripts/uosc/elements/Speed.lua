@@ -121,7 +121,7 @@ function Speed:render()
 
 	-- Background
 	ass:rect(self.ax, self.ay, self.bx, self.by, {
-		color = bg, radius = state.radius, opacity = opacity * config.opacity.speed,
+		color = bg, radius = radius_of(state.controls_scale or state.scale), opacity = opacity * config.opacity.speed,
 	})
 
 	-- Coordinates
@@ -184,7 +184,7 @@ function Speed:render()
 	ass:txt(half_x, ay + (notch_ay_big - ay) / 2, 5, speed_text, {
 		size = self.font_size,
 		color = bgt,
-		border = options.text_border * state.scale,
+		border = border_of(state.controls_scale or state.scale),
 		border_color = bg,
 		opacity = opacity,
 	})

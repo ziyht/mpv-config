@@ -294,12 +294,14 @@ function Menu:update_items(items)
 end
 
 function Menu:update_content_dimensions()
-	self.item_height = round(options.menu_item_height * state.scale)
-	self.min_width = round(options.menu_min_width * state.scale)
-	self.separator_size = round(1 * state.scale)
-	self.scrollbar_size = round(2 * state.scale)
-	self.padding = round(options.menu_padding * state.scale)
-	self.gap = round(2 * state.scale)
+	-- 2026-12-11 patch: 行高/字号/最小宽度按菜单专用缩放 menu_scale 计算（高分辨率分档字号，见 main.lua）
+	self.item_height = round(options.menu_item_height * (state.menu_scale or state.scale))
+	self.min_width = round(options.menu_min_width * (state.menu_scale or state.scale))
+	self.separator_size = round(1 * (state.menu_scale or state.scale))
+	self.scrollbar_size = round(2 * (state.menu_scale or state.scale))
+	self.padding = round(options.menu_padding * (state.menu_scale or state.scale))
+	self.gap = round(2 * (state.menu_scale or state.scale))
+	self.radius = radius_of(state.menu_scale or state.scale) -- 2026-12-11: 圆角跟随列表字号
 	self.font_size = round(self.item_height * 0.48 * options.font_scale)
 	self.font_size_hint = self.font_size - 1
 	self.item_padding = round((self.item_height - self.font_size) * 0.6)
@@ -1409,9 +1411,9 @@ function Menu:render()
 		ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
 			color = bg,
 			opacity = menu_opacity * config.opacity.menu,
-			radius = state.radius > 0 and math.min(state.radius + self.padding, state.radius * 3) or 0,
+			radius = self.radius > 0 and math.min(self.radius + self.padding, self.radius * 3) or 0,
 			-- 2026-11-13: 玻璃描边(macOS 菜单风格),配合 opacity.menu=0.7 半透明底;升级覆盖会丢
-			border = math.max(1, round(state.scale / 2)), border_color = 'ffffff',
+			border = math.max(1, round((state.menu_scale or state.scale) / 2)), border_color = 'ffffff',
 		})
 
 		if is_parent then
@@ -1501,7 +1503,7 @@ function Menu:render()
 			local highlight_opacity = 0 + (item.active and 0.8 or 0) + (is_selected and 0.15 or 0)
 			if highlight_opacity > 0 then
 				ass:rect(content_rect.ax, item_ay, content_rect.bx, item_by, {
-					radius = state.radius,
+					radius = self.radius,
 					color = fg,
 					opacity = highlight_opacity * menu_opacity,
 					clip = item_clip,
@@ -1545,7 +1547,7 @@ function Menu:render()
 						actions_rect.ax = rect.ax
 
 						ass:rect(rect.ax, rect.ay, rect.bx, rect.by, {
-							radius = state.radius > 2 and state.radius - 1 or state.radius,
+							radius = self.radius > 2 and self.radius - 1 or self.radius,
 							color = is_active and fg or bg,
 							border = is_active and self.gap or nil,
 							border_color = bg,
@@ -1579,12 +1581,12 @@ function Menu:render()
 
 			-- Selected item indicator line
 			if is_selected and not selected_action then
-				local size = round(2 * state.scale)
-				local v_padding = math.min(state.radius, math.ceil(self.item_height / 3))
+				local size = round(2 * (state.menu_scale or state.scale))
+				local v_padding = math.min(self.radius, math.ceil(self.item_height / 3))
 				ass:rect(
 					content_rect.ax - size - 1, item_ay + v_padding,
 					content_rect.ax - 1, item_by - v_padding,
-					{radius = 1 * state.scale, color = fg, opacity = menu_opacity, clip = item_clip}
+					{radius = 1 * (state.menu_scale or state.scale), color = fg, opacity = menu_opacity, clip = item_clip}
 				)
 			end
 
@@ -1675,13 +1677,13 @@ function Menu:render()
 			local text = selected_action and selected_action.label or is_icon_hovered and menu.footnote
 			local opacity = (is_icon_hovered and 1 or 0.5) * menu_opacity
 			ass:icon(icon_x, icon_y, self.font_size, is_icon_hovered and 'help' or 'help_outline', {
-				color = fg, border = state.scale, border_color = bg, opacity = opacity,
+				color = fg, border = (state.menu_scale or state.scale), border_color = bg, opacity = opacity,
 			})
 			if text then
 				ass:txt(icon_x + self.font_size * 0.75, icon_y - self.font_size * 0.5, 7, ass_escape(text), {
 					size = self.font_size,
 					color = fg,
-					border = state.scale,
+					border = (state.menu_scale or state.scale),
 					border_color = bg,
 					opacity = menu_opacity,
 					italic = true,
@@ -1778,7 +1780,7 @@ function Menu:render()
 				-- Selected input indicator for submittable searches.
 				-- (input is selected when `selected_index` is `nil`)
 				if menu.search_debounce == 'submit' and not menu.selected_index then
-					local size_half = round(1 * state.scale)
+					local size_half = round(1 * (state.menu_scale or state.scale))
 					ass:rect(
 						content_rect.ax, rect.by - size_half, content_rect.bx, rect.by + size_half,
 						{color = fg, opacity = menu_opacity}

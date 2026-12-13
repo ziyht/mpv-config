@@ -52,7 +52,8 @@ end
 function ass_mt:txt(x, y, align, value, opts)
 	local border_size = opts.border or 0
 	local shadow_size = opts.shadow or 0
-	local tags = '\\pos(' .. x .. ',' .. y .. ')\\rDefault\\an' .. align .. '\\blur0'
+	-- blur：柔化描边 / 投影的边缘（0 = 关）
+	local tags = '\\pos(' .. x .. ',' .. y .. ')\\rDefault\\an' .. align .. '\\blur' .. (opts.blur or 0)
 	-- font
 	tags = tags .. '\\fn' .. (opts.font or config.font)
 	-- font size
@@ -89,10 +90,11 @@ end
 function ass_mt:tooltip(element, value, opts)
 	if value == '' then return end
 	opts = opts or {}
-	opts.size = opts.size or round(16 * state.scale)
-	opts.border = options.text_border * state.scale
+	local s = opts.scale or state.scale
+	opts.size = opts.size or round(16 * s)
+	opts.border = options.text_border * s
 	opts.border_color = opts.invert_colors and fg or bg
-	opts.margin = opts.margin or round(10 * state.scale)
+	opts.margin = opts.margin or round(10 * s)
 	opts.lines = opts.lines or 1
 	opts.color = opts.invert_colors and bg or fg
 	local offset = opts.offset or 2
@@ -131,7 +133,7 @@ function ass_mt:tooltip(element, value, opts)
 	-- Draw
 	local ax, ay, bx, by = round(x - width_half), round(y - height_half), round(x + width_half), round(y + height_half)
 	self:rect(ax, ay, bx, by, {
-		color = opts.invert_colors and fg or bg, opacity = config.opacity.tooltip, radius = state.radius
+		color = opts.invert_colors and fg or bg, opacity = config.opacity.tooltip, radius = radius_of(opts.scale or state.scale)
 	})
 	local func = opts.timestamp and self.timestamp or self.txt
 	func(self, x, y, 5, tostring(value), opts)

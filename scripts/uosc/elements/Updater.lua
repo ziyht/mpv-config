@@ -218,7 +218,10 @@ end
 function Updater:render()
 	local ass = assdraw.ass_new()
 
-	local text_size = math.min(20 * state.scale, display.height / 20)
+	-- 2026-12-12: 更新弹窗归入「菜单」一档（state.menu_scale），不再随全局窗口线性缩放（全屏下文字曾到 104px）
+	local scale = state.menu_scale or state.scale
+	local radius = radius_of(scale)
+	local text_size = math.min(20 * scale, display.height / 20)
 	local icon_size = text_size * 2
 	local center_x = round(display.width / 2)
 
@@ -230,38 +233,38 @@ function Updater:render()
 	end
 
 	-- Divider
-	local divider_width = round(math.min(500 * state.scale, display.width * 0.8))
-	local divider_half, divider_border_half, divider_y = divider_width / 2, round(1 * state.scale), display.height * 0.65
+	local divider_width = round(math.min(500 * scale, display.width * 0.8))
+	local divider_half, divider_border_half, divider_y = divider_width / 2, round(1 * scale), display.height * 0.65
 	local divider_ay, divider_by = round(divider_y - divider_border_half), round(divider_y + divider_border_half)
 	ass:rect(center_x - divider_half, divider_ay, center_x - icon_size, divider_by, {
-		color = color, border = options.text_border * state.scale, border_color = bg, opacity = 0.5,
+		color = color, border = options.text_border * scale, border_color = bg, opacity = 0.5,
 	})
 	ass:rect(center_x + icon_size, divider_ay, center_x + divider_half, divider_by, {
-		color = color, border = options.text_border * state.scale, border_color = bg, opacity = 0.5,
+		color = color, border = options.text_border * scale, border_color = bg, opacity = 0.5,
 	})
 	if self.state == 'pending' then
 		ass:spinner(center_x, divider_y, icon_size, {
-			color = fg, border = options.text_border * state.scale, border_color = bg,
+			color = fg, border = options.text_border * scale, border_color = bg,
 		})
 	else
 		ass:icon(center_x, divider_y, icon_size * 0.8, self.state, {
-			color = color, border = options.text_border * state.scale, border_color = bg,
+			color = color, border = options.text_border * scale, border_color = bg,
 		})
 	end
 
 	-- Output
 	local output = self.output or dots[math.ceil((mp.get_time() % 1) * #dots)]
 	ass:txt(center_x, divider_y - icon_size, 2, output, {
-		size = text_size, color = fg, border = options.text_border * state.scale, border_color = bg,
+		size = text_size, color = fg, border = options.text_border * scale, border_color = bg,
 	})
 
 	-- Title
 	ass:txt(center_x, divider_y + icon_size, 5, self.title, {
-		size = text_size, bold = true, color = color, border = options.text_border * state.scale, border_color = bg,
+		size = text_size, bold = true, color = color, border = options.text_border * scale, border_color = bg,
 	})
 
 	-- Buttons
-	local outline = round(1 * state.scale)
+	local outline = round(1 * scale)
 	local spacing = outline * 9
 	local padding = round(text_size * 0.5)
 
@@ -291,7 +294,7 @@ function Updater:render()
 		-- Background
 		ass:rect(rect.ax, rect.ay, rect.bx, rect.by, {
 			color = button.color or fg,
-			radius = state.radius,
+			radius = radius,
 			opacity = is_hovered and 1 or 0.8,
 		})
 		-- Selected outline
@@ -299,7 +302,7 @@ function Updater:render()
 			ass:rect(rect.ax - outline * 4, rect.ay - outline * 4, rect.bx + outline * 4, rect.by + outline * 4, {
 				border = outline,
 				border_color = button.color or fg,
-				radius = state.radius + outline * 4,
+				radius = radius + outline * 4,
 				opacity = {primary = 0, border = 0.5},
 			})
 		end

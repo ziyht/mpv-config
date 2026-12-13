@@ -10,12 +10,27 @@ end)
 mp.register_script_message('dump-state', function()
 	local osd_w, osd_h = mp.get_osd_size()
 	msg.info(string.format(
-		'UOSC_STATE scale=%.3f radius=%s hidpi=%s fullormaxed=%s osd=%sx%s logic=%sx%s window_factor=%.3f',
-		state.scale, tostring(state.radius), tostring(state.hidpi_scale),
+		'UOSC_STATE scale=%.3f menu=%.3f topbar=%.3f controls=%.3f timeline=%.3f volume=%.3f speed=%s fhdr_font=%s radius=%s hidpi=%s fullormaxed=%s osd=%sx%s logic=%sx%s window_factor=%.3f top_title=%s top_icon=%s top_playlist=%s',
+		state.scale, state.menu_scale, state.topbar_scale, state.controls_scale, state.timeline_scale, state.volume_scale,
+		tostring(state.speed_scale), tostring(state.fhdr_font_size), tostring(state.radius), tostring(state.hidpi_scale),
 		tostring(state.fullormaxed), tostring(osd_w), tostring(osd_h),
 		tostring(round(osd_w / (state.hidpi_scale or 1))), tostring(round(osd_h / (state.hidpi_scale or 1))),
-		math.max(0.75, (osd_h or 0) / 1080)
-	))
+		math.max(0.75, (osd_h or 0) / 1080),
+		tostring(state.topbar_title_scale), tostring(state.topbar_icon_scale), tostring(state.topbar_playlist_scale)
+		))
+	-- 各元素档位落点：值(pt) + [命中档 | 档间进度 | floor | above]
+	local rows = {}
+	for _, e in ipairs({
+		{'top_bar', options.top_bar_size_tiers}, {'menu', options.menu_font_size_tiers},
+		{'controls', options.controls_size_tiers}, {'speed', options.speed_slider_size_tiers},
+		{'fhdr', options.fhdr_font_size_tiers}, {'volume', options.volume_size_tiers},
+		{'timeline', options.timeline_size_tiers},
+		{'tb_title', options.top_bar_title_size_tiers}, {'tb_icon', options.top_bar_icon_size_tiers},
+		{'tb_playlist', options.top_bar_playlist_size_tiers},
+		}) do
+		rows[#rows + 1] = e[1] .. '=' .. tiered.describe(osd_h, e[2]) .. ' (' .. e[2] .. ')'
+	end
+	msg.info('UOSC_TIERS ' .. table.concat(rows, ' | '))
 end)
 
 mp.set_property('osc', 'no')
@@ -28,6 +43,12 @@ osd = mp.create_osd_overlay('ass-events')
 QUARTER_PI_SIN = math.sin(math.pi / 4)
 
 require('lib/std')
+-- 2026-12-11: 分档大小函数 ~~/lua-modules/tiered.lua（与 scripts/tiered_osd.lua 共用同一份）；显式加搜索路径，不依赖 mpv 默认 package.path
+do
+	local lib_dir = mp.command_native({'expand-path', '~~/lua-modules'})
+	if type(lib_dir) == 'string' then package.path = lib_dir .. '/?.lua;' .. package.path end
+end
+tiered = require('tiered')
 
 --[[ OPTIONS ]]
 
@@ -63,6 +84,19 @@ defaults = {
 	speed_step_is_factor = false,
 
 	menu_item_height = 36,
+	-- 分档大小（2026-12-11）：每个元素一张档位表 `画面物理高:值`，逗号分隔，档数不限，如 `1080:40, 2160:30, 2820:36`
+	-- 值 = 该档的最终大小(pt，按 hidpi=2)；两档之间线性过渡，最低档以下随窗口缩小(0.75 封底)，最高档以上固定。
+	-- 留空 = 原规则（基准值 × 窗口线性缩放）。实现见 ~~/lua-modules/tiered.lua
+	menu_font_size_tiers = '', -- 列表字号
+	controls_size_tiers = '', -- 控件按钮行高
+	speed_slider_size_tiers = '', -- 速度 / 补帧速度滑块高度
+	fhdr_font_size_tiers = '', -- FHDR 按钮文字
+	volume_size_tiers = '', -- 音量条宽度
+	timeline_size_tiers = '', -- 时间轴高度
+	top_bar_size_tiers = '', -- 标题栏高度
+	top_bar_title_size_tiers = '', -- 标题栏标题字号
+	top_bar_icon_size_tiers = '', -- 标题栏窗口按钮图标
+	top_bar_playlist_size_tiers = '', -- 标题栏播放列表位置标记（2/2）字号
 	menu_min_width = 260,
 	menu_padding = 4,
 	menu_type_to_search = true,
@@ -184,6 +218,8 @@ local config_defaults = {
 		audio_indicator = 0.5,
 		buffering_indicator = 0.3,
 		playlist_position = 0.8,
+		top_bar_buttons = 0, -- 标题栏窗口按钮未悬停时的底板（0 = 仅悬停时出现，原行为）
+		top_bar_border = 0, -- 标题栏各底板的细亮边（0 = 不画，原行为）
 		heatmap = 0.4,
 	},
 }
@@ -442,6 +478,16 @@ state = {
 	margin_right = 0,
 	hidpi_scale = 1,
 	scale = 1,
+	-- 菜单(列表)专用缩放：≤1080p 窗等于 scale，高分辨率按分档字号（见 update_display_dimensions）
+	menu_scale = 1,
+	-- 2026-12-11: 其余分档元素专用缩放（未配置 *_tiers 时等于 scale）
+	controls_scale = 1,
+	timeline_scale = 1,
+	volume_scale = 1,
+	speed_scale = nil, -- 速度 / 补帧速度滑块：相对 controls_size 的倍数；nil = 未分档
+	fhdr_font_size = nil, -- FHDR 按钮文字物理像素；nil = 未分档
+	-- 标题栏专用缩放
+	topbar_scale = 1,
 	radius = 0,
 }
 buttons = require('lib/buttons')
@@ -465,6 +511,32 @@ end
 
 --[[ STATE UPDATERS ]]
 
+-- 2026-12-11 patch: 分档大小——每个元素一张档位表，统一经 tiered.size() 取值（~~/lua-modules/tiered.lua）
+-- 海涛规格：不同的元素有不同的设置；可按不同的等级设置不同的固定大小；等级之间自动平滑；由一个函数单独处理。
+--   · 档位 = 画面物理高(osd-height)：1080 = 1080p 片 1:1 窗，2160 = 4K 片 1:1 窗，2820 = 5K 屏全屏
+--   · 档位值 = 该档的最终大小(pt，按 hidpi=2)，各元素各档独立设值，互不共用系数
+--   · 命中档位取固定值；两档之间线性过渡；最低档以下随窗口等比缩小(0.75 封底)；最高档以上固定
+--   · 未配置 tiers 的元素保持原规则：基准值 × 窗口线性缩放(state.scale)
+-- 元素缩放 = 档位值 ÷ 该元素基准值 × hidpi —— 元素代码仍是「基准值 × 缩放」，字号 / 图标等派生量自动跟随
+function tiered_scale(osd_h, spec, base)
+	local v = tiered.size(osd_h, spec)
+	if v then return (state.hidpi_scale or 1) * v / base end
+	return state.scale
+end
+-- 分档后的物理像素（未配置返回 nil，调用方回落到自己的默认算法）
+function tiered_px(osd_h, spec)
+	local v = tiered.size(osd_h, spec)
+	return v and v * (state.hidpi_scale or 1) or nil
+end
+-- 分档后的缩放；未配置返回 nil（调用方回落到自己的默认算法）。base = 该元素在基准标题栏(40pt)下的大小
+function tiered_scale_opt(osd_h, spec, base)
+	local v = tiered.size(osd_h, spec)
+	return v and (state.hidpi_scale or 1) * v / base or nil
+end
+-- 圆角 / 文字描边跟随所在元素的缩放（而不是窗口），各元素在任意档位下比例一致
+function radius_of(scale) return round(options.border_radius * scale) end
+function border_of(scale) return options.text_border * scale end
+
 function update_display_dimensions()
 	-- 2026-10-17 patch: 窗口相对UI缩放 v5（海涛规格：以测试视频1080p为UI最小基准，窗口放大等比放大，4K=2倍，5K≈2.5倍）
 	-- 2026-11-13 v6: 下限 1080→810（factor 最低 0.75）——常用窗口(≤1080 osd)原全压下限区观感"字号不动",
@@ -479,6 +551,20 @@ function update_display_dimensions()
 	local window_factor = math.max(0.75, (osd_h or 0) / 1080)
 	state.scale = (state.hidpi_scale or 1) * window_factor
 		* (state.fullormaxed and options.scale_fullscreen or options.scale)
+	-- 2026-12-11 patch: 各元素专用缩放——配置了 *_tiers 的元素按档位取值，未配置的等于 state.scale（原规则）
+	state.controls_scale = tiered_scale(osd_h or 0, options.controls_size_tiers, options.controls_size)
+	state.timeline_scale = tiered_scale(osd_h or 0, options.timeline_size_tiers, options.timeline_size)
+	state.volume_scale = tiered_scale(osd_h or 0, options.volume_size_tiers, options.volume_size)
+	state.menu_scale = tiered_scale(osd_h or 0, options.menu_font_size_tiers, options.menu_item_height * 0.48)
+	state.topbar_scale = tiered_scale(osd_h or 0, options.top_bar_size_tiers, options.top_bar_size)
+-- 2026-12-13 patch: 标题栏内三项（标题字 / 窗口按钮图标 / 播放列表位置标记）可各自分档；未配置 = nil，TopBar 回落到「由标题栏高度推导」的原规则
+state.topbar_title_scale = tiered_scale_opt(osd_h or 0, options.top_bar_title_size_tiers, 20)
+state.topbar_icon_scale = tiered_scale_opt(osd_h or 0, options.top_bar_icon_size_tiers, options.top_bar_size * 0.5)
+state.topbar_playlist_scale = tiered_scale_opt(osd_h or 0, options.top_bar_playlist_size_tiers, 20)
+	-- 速度 / 补帧速度滑块：档位值 = 滑块高度(pt)，换算成相对 controls_size 的倍数
+	local speed_size = tiered.size(osd_h or 0, options.speed_slider_size_tiers)
+	state.speed_scale = speed_size and (state.hidpi_scale or 1) * speed_size / options.controls_size or nil
+	state.fhdr_font_size = tiered_px(osd_h or 0, options.fhdr_font_size_tiers)
 	state.radius = round(options.border_radius * state.scale)
 	local real_width, real_height = mp.get_osd_size()
 	if real_width <= 0 then return end

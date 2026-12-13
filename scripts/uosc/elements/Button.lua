@@ -51,13 +51,13 @@ function Button:render()
 	if background_opacity > 0 then
 		ass:rect(self.ax, self.ay, self.bx, self.by, {
 			color = (self.active or not is_hover) and background or foreground,
-			radius = state.radius,
+			radius = radius_of(state.controls_scale or state.scale),
 			opacity = visibility * background_opacity,
 		})
 	end
 
 	-- Tooltip on hover
-	if is_hover and self.tooltip then ass:tooltip(self, self.tooltip) end
+	if is_hover and self.tooltip then ass:tooltip(self, self.tooltip, {scale = state.controls_scale or state.scale}) end
 
 	-- Badge
 	local icon_clip
@@ -69,7 +69,7 @@ function Button:render()
 		local bx, by = self.bx - 1, self.by - 1
 		ass:rect(bx - width, by - height, bx, by, {
 			color = foreground,
-			radius = state.radius,
+			radius = radius_of(state.controls_scale or state.scale),
 			opacity = visibility,
 			border = self.active and 0 or 1,
 			border_color = background,
@@ -88,7 +88,7 @@ function Button:render()
 	local x, y = round(self.ax + (self.bx - self.ax) / 2), round(self.ay + (self.by - self.ay) / 2)
 	ass:icon(x, y, self.font_size, self.icon, {
 		color = foreground,
-		border = self.active and 0 or options.text_border * state.scale,
+		border = self.active and 0 or border_of(state.controls_scale or state.scale),
 		border_color = background,
 		opacity = visibility,
 		clip = icon_clip,

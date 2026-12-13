@@ -41,8 +41,10 @@ settings.scheme = math.max(1, math.min(3, tonumber(settings.scheme) or 1))
 local SCHEMES = {
 	-- sub_peak 必须 == anchor(hdr-reference-white):0.41 字幕overlay做 tone map(refWhite→sub-hdr-peak),两值相等才恒等→颜色保持(2026-12-01 御者实测:仅F2颜色正确,因530==530)
 	-- 注意: 0.41 里 203 == sdr(mpv 把 203 规范化显示为 sdr,实测 set 203 读回 sdr;204/300 正常)——冲的 auto 参考白解析为 203,故配 sdr
-	{id = 'blast',  label = '冲', osd = '立体冲击 · 全段拉伸+超白 (v4默认链)', anchor = nil, sub_peak = 'sdr'},
-	{id = 'fit',    label = '贴', osd = '原生贴合 · 锚530nit 低段≈原生/高光无超白', anchor = '530', sub_peak = '530'},
+	-- 2026-12-13 三个方案的 UI(字幕/overlay)白统一取「通」的 2000nit：实测 0.41 下冲(sdr)→字≈490nit、贴(530)→≈1930nit、通→与画面白等高；
+	-- sub-hdr-peak=2000 时三者的字与液态玻璃底板亮度一致，主画面亮度不变（见 TopBar 液态玻璃实测）。
+	{id = 'blast',  label = '冲', osd = '立体冲击 · 全段拉伸+超白 (v4默认链)', anchor = nil, sub_peak = '2000'},
+	{id = 'fit',    label = '贴', osd = '原生贴合 · 锚530nit 低段≈原生/高光无超白', anchor = '530', sub_peak = '2000'},
 	{id = 'passth', label = '通', osd = '直通对齐 · 锚2000nit 全域直通观感(滑块近无感)', anchor = '2000', sub_peak = '2000'},
 }
 
@@ -126,7 +128,7 @@ local function apply()
     -- vo-passes实锤—方案1的overlay pass含"spline tone map (203->2000)"(overlay被拉进HDR域,亮);
     -- 方案2/3锚定后overlay无tone map pass,字幕/缩略图白位钉死203nit,相对主画面白(530/2000)只有38%/10%→视觉暗。
     -- sub-hdr-peak=把字幕/overlay的SDR白映射到指定nit,与主画面白对齐。构建期参数,随video-reload生效。
-    local sub_peak = scheme.sub_peak or 'sdr'    -- 必须==anchor:overlay tone map 恒等才保色;auto(refWhite)≡203≡sdr
+    local sub_peak = scheme.sub_peak or '2000'    -- 必须==anchor:overlay tone map 恒等才保色;auto(refWhite)≡203≡sdr
     mp.set_property('sub-hdr-peak', sub_peak)
 end
 

@@ -53,11 +53,11 @@ end
 function Timeline:get_is_hovered() return self.enabled and self.is_hovered end
 
 function Timeline:update_dimensions()
-	self.size = round(options.timeline_size * state.scale)
-	self.top_border = round(options.timeline_border * state.scale)
-	self.line_width = round(options.timeline_line_width * state.scale)
-	self.progress_line_width = round(options.progress_line_width * state.scale)
-	self.font_size = math.floor(math.min((self.size + 60 * state.scale) * 0.2, self.size * 0.96) * options.font_scale)
+	self.size = round(options.timeline_size * (state.timeline_scale or state.scale))
+	self.top_border = round(options.timeline_border * (state.timeline_scale or state.scale))
+	self.line_width = round(options.timeline_line_width * (state.timeline_scale or state.scale))
+	self.progress_line_width = round(options.progress_line_width * (state.timeline_scale or state.scale))
+	self.font_size = math.floor(math.min((self.size + 60 * (state.timeline_scale or state.scale)) * 0.2, self.size * 0.96) * options.font_scale)
 	local window_border_size = Elements:v('window_border', 'size', 0)
 	self.ax = window_border_size
 	-- 2026-11-13: 时间线垂直贴底(海涛需求:最底细进度条无论如何贴住底边)
@@ -231,7 +231,7 @@ function Timeline:render()
 	local hide_text_ramp = hide_text_below / 2
 	local text_opacity = clamp(0, size - hide_text_below, hide_text_ramp) / hide_text_ramp
 
-	local tooltip_gap = round(2 * state.scale)
+	local tooltip_gap = round(2 * (state.timeline_scale or state.scale))
 	local timestamp_gap = tooltip_gap
 
 	local spacing = math.max(math.floor((self.size - self.font_size) / 2.5), 4)
@@ -289,7 +289,7 @@ function Timeline:render()
 	-- 2026-11-13: macOS 玻璃效果——半透明底(透明度由 opacity.timeline 提供,conf=0.4) + 顶部高光发丝线 + 底部压暗带
 	-- 底部压暗避开进度列(fax..fbx),不遮挡进度条;升级覆盖 uosc 会丢此补丁(同 Timeline 边框补丁,见 UPDATES)
 	do
-		local hairline_h = math.max(1, round(0.75 * state.scale))
+		local hairline_h = math.max(1, round(0.75 * (state.timeline_scale or state.scale)))
 		local shade_h = round(size * 0.35)
 		-- 发丝线随收起态提亮(0.28→0.45),纯黑背景下靠它保底可见
 		ass:rect(bax, bay, bbx, bay + hairline_h, {color = 'ffffff', opacity = 0.28 + 0.17 * slim_t})
@@ -457,15 +457,15 @@ function Timeline:render()
 
 	-- Time values
 	if text_opacity > 0 then
-		local time_opts = {size = self.font_size, opacity = text_opacity, border = options.text_border * state.scale}
+		local time_opts = {size = self.font_size, opacity = text_opacity, border = border_of(state.timeline_scale or state.scale)}
 		-- Upcoming cache time
 		local cache_duration = state.cache_duration and state.cache_duration / state.speed or nil
 		if cache_duration and options.buffered_time_threshold > 0
 			and cache_duration < options.buffered_time_threshold then
-			local margin = 5 * state.scale
+			local margin = 5 * (state.timeline_scale or state.scale)
 			local x, align = fbx + margin, 4
 			local cache_opts = {
-				size = self.font_size * 0.8, opacity = text_opacity * 0.6, border = options.text_border * state.scale,
+				size = self.font_size * 0.8, opacity = text_opacity * 0.6, border = border_of(state.timeline_scale or state.scale),
 			}
 			local human = round(cache_duration) .. 's'
 			local width = text_width(human, cache_opts)
@@ -502,7 +502,7 @@ function Timeline:render()
 
 		-- Timestamp
 		local opts = {
-			size = self.font_size, offset = timestamp_gap, margin = tooltip_gap, timestamp = options.time_precision > 0,
+			size = self.font_size, offset = timestamp_gap, margin = tooltip_gap, scale = state.timeline_scale or state.scale, timestamp = options.time_precision > 0,
 		}
 		local hovered_time_human = format_time(hovered_seconds, state.duration)
 		opts.width_overwrite = timestamp_width(hovered_time_human, opts)
@@ -514,7 +514,7 @@ function Timeline:render()
 			and thumbnail.width ~= 0
 			and thumbnail.height ~= 0
 		then
-			local border = math.ceil(math.max(2, state.radius / 2) * state.scale)
+			local border = math.ceil(math.max(2, radius_of(state.timeline_scale or state.scale) / 2) * (state.timeline_scale or state.scale))
 			local thumb_x_margin, thumb_y_margin = border + tooltip_gap + bax, border + tooltip_gap
 			local thumb_width, thumb_height = thumbnail.width, thumbnail.height
 			local thumb_x = round(clamp(
@@ -530,7 +530,7 @@ function Timeline:render()
 				border = 1,
 				opacity = {main = config.opacity.thumbnail, border = 0.08 * config.opacity.thumbnail},
 				border_color = fg,
-				radius = state.radius,
+				radius = radius_of(state.timeline_scale or state.scale),
 			})
 			local thumb_seconds = (state.rebase_start_time == false and state.start_time) and
 				(hovered_seconds - state.start_time) or hovered_seconds
@@ -545,7 +545,7 @@ function Timeline:render()
 				#state.chapters, 1)
 			if chapter and not chapter.is_end_only then
 				ass:tooltip(tooltip_anchor, chapter.title_wrapped, {
-					size = self.font_size,
+					size = self.font_size, scale = state.timeline_scale or state.scale,
 					offset = tooltip_gap,
 					responsive = false,
 					bold = true,

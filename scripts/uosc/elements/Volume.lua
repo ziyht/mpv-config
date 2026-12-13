@@ -18,7 +18,7 @@ function VolumeSlider:init(props)
 end
 
 function VolumeSlider:update_dimensions()
-	self.border_size = math.max(0, round(options.volume_border * state.scale))
+	self.border_size = math.max(0, round(options.volume_border * (state.volume_scale or state.scale)))
 end
 
 function VolumeSlider:get_visibility() return Elements.volume:get_visibility(self) end
@@ -134,8 +134,8 @@ function VolumeSlider:render()
 	end
 
 	-- BG & FG paths
-	local bg_path = create_nudged_path(0, state.radius + self.border_size)
-	local fg_path = create_nudged_path(self.border_size, state.radius, volume_y)
+	local bg_path = create_nudged_path(0, radius_of(state.volume_scale or state.scale) + self.border_size)
+	local fg_path = create_nudged_path(self.border_size, radius_of(state.volume_scale or state.scale), volume_y)
 
 	-- Background
 	ass:new_event()
@@ -178,7 +178,7 @@ function VolumeSlider:render()
 
 	-- Disabled stripes for no audio
 	if not state.has_audio then
-		local fg_100_path = create_nudged_path(self.border_size, state.radius)
+		local fg_100_path = create_nudged_path(self.border_size, radius_of(state.volume_scale or state.scale))
 		local texture_opts = {
 			size = 200,
 			color = 'ffffff',
@@ -221,7 +221,7 @@ function Volume:get_visibility()
 end
 
 function Volume:update_dimensions()
-	self.size = round(options.volume_size * state.scale)
+	self.size = round(options.volume_size * (state.volume_scale or state.scale))
 	local min_y = Elements:v('top_bar', 'by') or Elements:v('window_border', 'size', 0)
 	local max_y = Elements:v('controls', 'ay') or Elements:v('timeline', 'ay')
 		or display.height - Elements:v('window_border', 'size', 0)
@@ -273,7 +273,7 @@ function Volume:render()
 	end
 	local underlay_opacity = {main = visibility * 0.3, border = visibility}
 	ass:icon(mute_rect.ax + width_half, mute_rect.ay + height_half, icon_size, 'volume_up',
-		{border = options.text_border * state.scale, opacity = underlay_opacity, align = 5}
+		{border = border_of(state.volume_scale or state.scale), opacity = underlay_opacity, align = 5}
 	)
 	ass:icon(mute_rect.ax + width_half - horizontal_shift, mute_rect.ay + height_half, icon_size, icon_name,
 		{opacity = visibility, align = 5}
