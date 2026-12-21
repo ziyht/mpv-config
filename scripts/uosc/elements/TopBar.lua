@@ -235,7 +235,7 @@ end
 --   · 行内颜色写 8 位会被忽略 → 一律 6 位色 + \1a
 --   · \clip 裁出的条带经 \blur 后会往裁剪框外渗、带与带之间留接缝 → 这里不用 \clip
 --   · 环的每一段 = 外弧去 + 内弧回，自己闭合成环带（不靠绕向镂空）
--- 两种材质（glass_icon_shadow = 奶灰底上图标的软阴影）：
+-- 两种材质：
 --   · milky 奶灰磨砂：窗口按钮。底色取中灰——暗画面上提亮、亮画面上压暗（磨砂玻璃「往中灰拉」的静近似）
 --   · dark  烟色玻璃：标题 / 副标题 / 章节 / 「2/2」胶囊，保住白字在亮画面上的对比
 -- 每块底板 = 外投影 → 玻璃体 → 顶部提亮 → 边缘光晕（模糊的环）→ 清晰细边（→ 奶灰材质的底缘暗线）
@@ -257,7 +257,6 @@ local glass_style = {
 		rim = {color = 'ffffff', blur = 0, width = 0, bands = {0, 0, 0, 0, 0, 0, 0, 0}},
 	},
 }
-local glass_icon_shadow = {opacity = 0.55, blur = 2.6}
 local glass_fallback = {
 	shadow = {color = '000000', opacity = 0.30, blur = 6, offset_y = 3},
 	dark = {
@@ -567,15 +566,6 @@ local function glass_plate(ass, ax, ay, bx, by, visibility, o)
 	end
 end
 
--- 奶灰底上的图标：模糊的深色软阴影副本 + 清晰的白色本体（亮画面上保住对比；\blur 会把字也糊掉，所以拆成两个事件）
-local function glass_icon(ass, x, y, size, name, visibility, s)
-	ass:new_event()
-	ass.text = ass.text .. '{\\pos(' .. x .. ',' .. y .. ')\\rDefault\\an5\\b0\\blur' .. glass_num(glass_icon_shadow.blur * s)
-		.. '\\fnMaterialIconsRound-Regular\\fs' .. size .. '\\bord0\\shad0\\1c&H000000&\\1a&H'
-		.. ('%02X'):format(opacity_to_alpha(glass_icon_shadow.opacity * visibility)) .. '&}' .. name
-	ass:icon(x, y, size, name, {color = fg, opacity = visibility})
-end
-
 -- 真模糊版：原 render 里每块底板都登记了矩形，画完后一次性交给着色器，再返回 ass
 local topbar_render_base
 function TopBar:render()
@@ -616,7 +606,8 @@ local glass_edge = math.max(0, math.min(2, config.opacity.top_bar_border / 0.5))
 			cursor:zone('primary_click', rect, button.command)
 
 			-- 2026-12-13 patch: 每个窗口按钮一块居中底板，边长 = 图标 × 1.75（1080 档 70px，与原底板同大）
-			-- 悬停 = 不透明正圆（原配色）；未悬停 = 液态玻璃奶灰磨砂（opacity.top_bar_buttons，0 = 不画）
+			-- 悬停 = 不透明正圆（原配色）；未悬停 = 液态玻璃烟色底板（与标题底板同材质、图标同白字 + 黑色光晕；
+			-- opacity.top_bar_buttons，0 = 不画）
 			local bg_size = round(self.icon_size * 1.75)
 			local bg_ax, bg_ay = rect.ax + (self.size - bg_size) / 2, rect.ay + (self.size - bg_size) / 2
 			local bg_bx, bg_by = bg_ax + bg_size, bg_ay + bg_size
@@ -629,11 +620,12 @@ local glass_edge = math.max(0, math.min(2, config.opacity.top_bar_border / 0.5))
 					glass_shape(ass, glass_color(disc, visibility), glass_capsule, bg_ax, bg_ay, bg_bx, bg_by, bg_size / 2)
 			elseif glass then
 				glass_plate(ass, bg_ax, bg_ay, bg_bx, bg_by, visibility, {
-					material = 'milky', scale = glass_s, fill = glass_fill_k(config.opacity.top_bar_buttons), edge = glass_edge,
+					material = 'dark', scale = glass_s, fill = glass_fill_k(config.opacity.top_bar_buttons), edge = glass_edge,
 				})
 			end
 
 			if is_hover or not glass then
+				-- 悬停 / 无玻璃底板：原配色
 				ass:icon(bg_ax + bg_size / 2, bg_ay + bg_size / 2, bg_size * 0.5, button.icon, {
 					color = button_fg,
 					border_color = button_bg,
@@ -641,7 +633,14 @@ local glass_edge = math.max(0, math.min(2, config.opacity.top_bar_border / 0.5))
 					border = options.text_border * (state.topbar_scale or state.scale),
 				})
 			else
-				glass_icon(ass, bg_ax + bg_size / 2, bg_ay + bg_size / 2, bg_size * 0.5, button.icon, visibility, glass_s)
+				-- 玻璃底板上：白图标 + 与标题相同的柔和黑色光晕
+				ass:icon(bg_ax + bg_size / 2, bg_ay + bg_size / 2, bg_size * 0.5, button.icon, {
+					color = fg,
+					border_color = '000000',
+					opacity = {main = visibility, border = visibility * 0.6},
+					border = 1.6 * tb_scale,
+					blur = 2.0 * tb_scale,
+				})
 			end
 
 			button_ax = button_ax + self.size

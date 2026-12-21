@@ -426,7 +426,7 @@ vec4 hook() {
     // reference white), which is as light as it gets while white text, with its soft dark
     // halo, still reads; the same value whether or not the picture itself is boosted.
     // A faint lift towards white over dark pictures.
-    vec3 g_dark = g * (1.0 - lg_tone * 0.46 * bright) + (vec3(1.0) - g) * (lg_tone * 0.06 * (1.0 - clamp(under, 0.0, 1.0)));
+    vec3 g_dark = g * (1.0 - lg_tone * 0.38 * bright) + (vec3(1.0) - g) * (lg_tone * 0.06 * (1.0 - clamp(under, 0.0, 1.0)));
     // milky glass: the picture behind is held below seven tenths of white, then pulled
     // towards white, the more the darker the picture is
     vec3 g_milky = mix(min(g, vec3(0.70)), vec3(1.0), mix(0.38, 0.12, lifted));
