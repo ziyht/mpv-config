@@ -26,6 +26,8 @@ end
 function Button:on_coordinates() self.font_size = round((self.by - self.ay) * 0.7) end
 function Button:handle_cursor_click()
 	if not self.on_click or not self.is_clickable then return end
+	-- 2026-12-21 patch: 记下这个按钮：它接着打开的菜单贴着它弹出（菜单开着时它所在的元素也保持显示）
+	Element.set_menu_opener(self)
 	-- We delay the callback to next tick, otherwise we are risking race
 	-- conditions as we are in the middle of event dispatching.
 	-- For example, handler might add a menu to the end of the element stack, and that

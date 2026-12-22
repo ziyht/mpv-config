@@ -4,6 +4,11 @@
 ---@class Element : Class
 local Element = class()
 
+-- 2026-12-21 patch: 最后一个被点击的 {element = Element, rect = {ax, ay, bx, by}?, time = 秒}（由 set_menu_opener 记，
+-- Button / TopBar 调用）。按钮点开后经 script-binding 打开的菜单贴着它弹出（elements/Menu 的 init 读取；
+-- rect 不传 = 元素自己的坐标）
+Element.menu_opener = nil
+
 ---@param id string
 ---@param props? ElementProps
 function Element:init(id, props)
@@ -100,11 +105,20 @@ end
 -- Decide elements visibility based on proximity and various other factors
 function Element:get_visibility()
 	-- Hide when curtain is visible, unless this elements ignores it
-	local min_order = (Elements.curtain.opacity > 0 and not self.ignores_curtain) and Elements.curtain.render_order or 0
+	-- opacity.curtain = 0 时不画幕布，也就不再幕布底下藏起其它元素（2026-12-21：菜单改成贴着按钮弹出，按钮要留着）
+	local min_order = (Elements.curtain.opacity > 0 and config.opacity.curtain > 0 and not self.ignores_curtain)
+		and Elements.curtain.render_order or 0
 	if self.render_order < min_order then return 0 end
 
 	-- Persistency
 	if self:is_persistent() then return 1 end
+
+	-- 2026-12-21 patch: 菜单是从这个元素上的按钮点开的（Menu 的 anchor.hold_id，Menu 开 / 关时把它补间到 1 / 0）：
+	-- 菜单开着时它保持显示，按钮不会因为光标移到菜单上而淡走，也不会突然弹出 / 消失
+	local hold = self.menu_hold
+	if hold and hold > 0 then
+		return math.max(hold, self.min_visibility, self.forced_visibility or 0)
+	end
 
 	-- Forced visibility
 	if self.forced_visibility then return math.max(self.forced_visibility, self.min_visibility) end
@@ -249,6 +263,13 @@ end
 -- Check if element is not destroyed or otherwise disabled.
 -- Intended to be overridden by inheriting elements to add more checks.
 function Element:is_alive() return not self.destroyed end
+
+-- 记下「菜单是从哪个元素上的按钮点开的」（之后 1 秒内打开的菜单贴着它弹出，见 Menu:init）
+---@param element Element
+---@param rect? {ax: number; ay: number; bx: number; by: number} 不传 = 元素自己的坐标
+function Element.set_menu_opener(element, rect)
+	Element.menu_opener = {element = element, rect = rect, time = mp.get_time()}
+end
 
 -- Wraps a function into a callback that won't run if element is destroyed or otherwise disabled.
 ---@param fn fun(...)|string Function or a name of a method on this class to call.

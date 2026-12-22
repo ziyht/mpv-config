@@ -1048,6 +1048,9 @@ function render()
 		end
 	end
 
+	-- 2026-12-21 patch: 液态玻璃：所有元素都画完后，把这一帧登记的底板（标题栏 + 弹出菜单）整帧一次交给着色器（lib/glass）
+	require('lib/glass').flush()
+
 	cursor:decide_keybinds()
 
 	-- submit

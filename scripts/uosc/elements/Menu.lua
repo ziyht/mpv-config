@@ -1,4 +1,5 @@
 local Element = require('elements/Element')
+local Glass = require('lib/glass')
 
 ---@alias MenuAction {name: string; icon: string; label?: string; filter_hidden?: boolean;}
 
@@ -6,7 +7,8 @@ local Element = require('elements/Element')
 ---@alias MenuData {id?: string; type?: string; title?: string; hint?: string; footnote: string; search_style?: 'on_demand' | 'palette' | 'disabled';  item_actions?: MenuAction[]; item_actions_place?: 'inside' | 'outside'; callback?: string[]; keep_open?: boolean; bold?: boolean; italic?: boolean; muted?: boolean; separator?: boolean; align?: 'left'|'center'|'right'; items?: MenuDataChild[]; selected_index?: integer; on_search?: string|string[]; on_paste?: string|string[]; on_move?: string|string[]; on_close?: string|string[]; search_debounce?: number|string; search_submenus?: boolean; search_suggestion?: string; search_submit?: boolean; bind_keys?: string[]}
 ---@alias MenuDataChild MenuDataItem|MenuData
 ---@alias MenuDataItem {title?: string; hint?: string; icon?: string; value: any; actions?: MenuAction[]; actions_place?: 'inside' | 'outside'; active?: boolean; keep_open?: boolean; selectable?: boolean; bold?: boolean; italic?: boolean; muted?: boolean; separator?: boolean; align?: 'left'|'center'|'right'}
----@alias MenuOptions {mouse_nav?: boolean;}
+---@alias MenuAnchor {x: number; y: number; w: number; h: number; hold_id?: string} 菜单贴着弹出的按钮（画布坐标）；hold_id = 菜单开着时保持显示的元素
+---@alias MenuOptions {mouse_nav?: boolean; anchor?: MenuAnchor}
 
 -- Internal data structure created from `MenuData`.
 ---@alias MenuStack {id?: string; type?: string; title?: string; hint?: string; footnote: string; search_style?: 'on_demand' | 'palette' | 'disabled';  item_actions?: MenuAction[]; item_actions_place?: 'inside' | 'outside'; callback?: string[]; selected_index?: number; action_index?: number; keep_open?: boolean; bold?: boolean; italic?: boolean; muted?: boolean; separator?: boolean; align?: 'left'|'center'|'right'; items: MenuStackChild[]; on_search?: string|string[]; on_paste?: string|string[]; on_move?: string|string[]; on_close?: string|string[]; search_debounce?: number|string; search_submenus?: boolean; search_suggestion?: string; search_submit?: boolean; bind_keys?: string[]; parent_menu?: MenuStack; submenu_path: integer[]; active?: boolean; width: number; height: number; top: number; scroll_y: number; scroll_height: number; title_width: number; hint_width: number; max_width: number; is_root?: boolean; fling?: Fling, search?: Search, ass_safe_title?: string}
@@ -36,6 +38,11 @@ function Menu:open(data, callback, opts)
 	if open_menu then
 		open_menu.is_being_replaced = true
 		open_menu:close(true)
+		-- 2026-12-21 patch: 换一个菜单（如字幕菜单 → 下载字幕）时接过原来的弹出位置
+		if open_menu.anchor then
+			opts = type(opts) == 'table' and opts or {}
+			opts.anchor = opts.anchor or open_menu.anchor
+		end
 	end
 	return Menu:new(data, callback, opts)
 end
@@ -135,6 +142,25 @@ function Menu:init(data, callback, opts)
 	self.is_closing = false
 	self.drag_last_y = nil
 	self.is_dragging = false
+	-- 2026-12-21 patch: 弹出位置。点按钮打开的菜单贴着那个按钮弹出：按钮按下时把自己记在 Element.menu_opener，
+	-- 经 script-binding 走到这里，用「最近 1 秒内点过」对上；没有按钮（键盘 / 脚本消息打开）= nil，照旧居中。
+	-- anchor_dx / anchor_dy = 相对居中位置的偏移；anchor.hold_id = 菜单开着时保持显示的元素（按钮的可见性来源）
+	local anchor = self.opts.anchor
+	if not anchor then
+		local opener = Element.menu_opener
+		if opener and not opener.element.destroyed and mp.get_time() - opener.time < 1
+			and opener.element:get_visibility() > 0 then
+			local r = opener.rect or opener.element
+			anchor = {x = r.ax, y = r.ay, w = r.bx - r.ax, h = r.by - r.ay,
+				hold_id = opener.element.anchor_id or opener.element.id}
+		end
+	end
+	self.anchor, self.anchor_dx, self.anchor_dy = anchor, 0, 0
+	-- 触发按钮所在的元素（标题栏 / 控制栏）在菜单开着时保持显示，可见性补间过去（见 Element:get_visibility）
+	self.held = anchor and anchor.hold_id and Elements[anchor.hold_id] or nil
+	if self.held and not self.held.destroyed then
+		self.held:tween_property('menu_hold', self.held.menu_hold or 0, 1)
+	end
 
 	if utils.shared_script_property_set then
 		utils.shared_script_property_set('uosc-menu-type', self.type or 'undefined')
@@ -159,6 +185,8 @@ function Menu:init(data, callback, opts)
 end
 
 function Menu:destroy()
+	local held = self.held
+	if held and not held.destroyed then held:tween_property('menu_hold', held.menu_hold or 0, 0) end
 	Element.destroy(self)
 	self.is_closing = false
 	if not self.is_being_replaced then Elements:maybe('curtain', 'unregister', self.id) end
@@ -343,7 +371,9 @@ function Menu:update_dimensions()
 	local height_available = display.height - margin * 2 - self.padding * 2
 	local min_width = math.min(self.min_width, width_available)
 
+	self.has_search = false
 	for _, menu in ipairs(self.all) do
+		if menu.search then self.has_search = true end
 		local width = math.max(menu.search and menu.search.max_width or 0, menu.max_width)
 		menu.width = round(clamp(min_width, width, width_available))
 		local title_height = (menu.is_root and menu.title or menu.search) and
@@ -365,15 +395,87 @@ function Menu:update_dimensions()
 		self:set_scroll_to(menu.scroll_y, menu.id) -- clamps scroll_y to scroll limits
 	end
 
+	-- 2026-12-22: 整串菜单（各级，包括挂在右边的下一级）的行上沿对齐到最高那一份的上沿。uosc 原来是每一份
+	-- 各自在屏幕里垂直居中，短的那份就掉到中间；三级菜单这种一长一短的，看着像放错了位置。
+	-- 带搜索框的菜单（搜索结果的排布依赖各自的 top）保持原样。算尺寸时定好，摆放（update_coordinates）和绘制都用它。
+	self.rows_top = nil
+	if not self.has_search then
+		local top = math.huge
+		for _, m in ipairs(self.all) do if m.top < top then top = m.top end end
+		self.rows_top = top
+	end
 	self:update_coordinates()
 end
 
+-- 2026-12-21 patch: 某一级菜单底板的上沿 / 下沿（不含锚点偏移）：
+-- 可滚动区（menu.top）上面可能还有一行标题（高一个条目），四周是 padding
+function Menu:plate_span(menu)
+	local title = (menu.is_root and menu.title or menu.search) and self.scroll_step or 0
+	local top = self.rows_top or menu.top
+	return top - title - self.padding, top + menu.height + self.padding
+end
+
+-- 2026-12-21 patch: 当前这一级的底板左边缘在 ax 时整条链的范围（不含过渡动画偏移）：
+-- left / right = 链的左右两端（父菜单在当前这一级左边，每个隔一个 gap），lo / hi = 链的上沿 / 下沿
+function Menu:chain_bounds(ax)
+	local menu, parent = self.current, self.current.parent_menu
+	local lo, hi = self:plate_span(menu)
+	while parent do
+		ax = ax - parent.width - self.padding * 2 - self.gap
+		local plo, phi = self:plate_span(parent)
+		lo, hi = math.min(lo, plo), math.max(hi, phi)
+		parent = parent.parent_menu
+	end
+	return ax, ax + self.current.width + self.padding * 2, lo, hi
+end
+
 -- Updates element coordinates to match padding box of currently open (sub)menu.
+-- 2026-12-21 patch: 有触发按钮（self.anchor，见 init）时贴着按钮弹出：菜单对着按钮居中；按钮在下半屏 → 弹在上方，
+-- 在上半屏 → 弹在下方；上下都放不下、面板会盖住按钮时改到按钮旁边。没有按钮时照旧居中。
+-- 两种情况都把整条链一起收拾：当前这一级必须完整在屏内，之后才尽量不让最左边的父菜单出左边。
 function Menu:update_coordinates()
-	local ax = round((display.width - self.current.width) / 2 - self.padding) + self.offset_x
+	local menu = self.current
+	local W, H, margin, pad = display.width, display.height, round(self.item_height / 2), self.padding
+	local plate_w = menu.width + pad * 2
+	local centered = round((W - menu.width) / 2 - pad)
+
+	-- 当前这一级的底板左边缘放到 want，按整条链不出屏平移后返回
+	local function place(want)
+		local left, right = self:chain_bounds(want)
+		local shift = math.min(0, W - margin - right)
+		local push = margin - (left + shift)
+		if push > 0 then shift = shift + math.min(push, W - margin - (right + shift)) end
+		return want + shift
+	end
+
+	local ax, dy = place(centered), 0
+	local a = self.anchor
+	if self.stay then
+		-- 2026-12-22: 光标移进挂着的二级菜单时，这一级留在它已经挂着的位置（见 render 里的 enter），只照旧不出屏
+		ax, dy = place(self.stay.left), self.anchor_dy -- 上下沿用原来的摆法（各层的行本来就是对齐的，不会跳）
+		self.stay = nil
+	elseif a then
+		local gap = self.gap * 2
+		ax = place(clamp(margin, a.x + a.w / 2 - plate_w / 2, W - margin - plate_w))
+		local left, right, lo, hi = self:chain_bounds(ax)
+		if a.y + a.h / 2 > H / 2 then
+			-- 弹在上方：面板下面的脚注（帮助图标 + 说明）要落在菜单和按钮之间
+			if menu.footnote then gap = gap + self.font_size * 2 end
+			dy = a.y - gap - hi
+		else
+			dy = a.y + a.h + gap - lo
+		end
+		dy = math.max(margin - lo, math.min(dy, H - margin - hi))
+		if hi + dy > a.y and lo + dy < a.y + a.h and right > a.x and left < a.x + a.w then
+			ax = place(a.x - gap - plate_w >= margin and a.x - gap - plate_w
+				or math.min(a.x + a.w + gap, W - margin - plate_w))
+		end
+	end
+	self.anchor_dx, self.anchor_dy = ax - centered, dy
+	ax = ax + self.offset_x
 	self:set_coordinates(
-		ax, self.current.top - self.padding,
-		ax + self.current.width + self.padding * 2, self.current.top + self.current.height + self.padding
+		ax, (self.rows_top or menu.top) + dy - pad,
+		ax + menu.width + pad * 2, (self.rows_top or menu.top) + dy + menu.height + pad
 	)
 end
 
@@ -613,7 +715,8 @@ function Menu:slide_in_menu(id, x)
 	local menu = self:get_menu(id)
 	if not menu then return end
 	self:activate_menu(id)
-	self:tween(-(display.width / 2 - menu.width / 2 - x), 0, function(offset) self:set_offset_x(offset) end)
+	-- 2026-12-21 patch: 菜单不再固定居中，「这一级自己的位置」= 现在的左边缘减去过渡动画的偏移
+		self:tween(x - (self.ax - self.offset_x), 0, function(offset) self:set_offset_x(offset) end)
 	self.opacity = 1 -- in case tween above canceled fade in animation
 end
 
@@ -624,7 +727,8 @@ function Menu:back()
 	local parent = current.parent_menu
 
 	if parent then
-		self:slide_in_menu(parent.id, display.width / 2 - current.width / 2 - parent.width / 2 + self.offset_x)
+		-- 父菜单从「中心对齐当前这一级的左边缘」处滑回自己的位置（同原动画，只是不再按屏宽居中算）
+		self:slide_in_menu(parent.id, self.ax + (current.width - parent.width) / 2)
 	else
 		self.callback({type = 'back'})
 	end
@@ -1378,22 +1482,53 @@ function Menu:render()
 	cursor:zone('wheel_down', self, function() self:handle_wheel_down() end)
 	cursor:zone('wheel_up', self, function() self:handle_wheel_up() end)
 
+	-- 光标落在整串菜单的哪一级上（draw_menu 用它判断此级是否被光标指着；在下面分类之前算好）
+	local hover_pos
 	local ass = assdraw.ass_new()
 	local icon_size = self.font_size
+	-- 2026-12-21 patch: 菜单底板 = 与标题栏同材质的液态玻璃（lib/glass；着色器真模糊，这里只叠一层淡着色），
+	-- 上面的字也和标题一样：白字 + 柔和的黑色光晕，描边/模糊取值与标题栏完全一致
+	-- （1.6 / 2.0，只跟标题栏倍率有关，不随菜单字号放大——之前按字号折算，列表里字大、光晕跟着变粗，整行发糊看不清）。
+	-- 不是 gpu-next 时沿用原来的半透明黑底。
+	local glass = Glass.available()
+	local glass_scale = state.topbar_scale or state.scale
+	local glass_opts = {
+		material = 'dark', radius = round(10 * glass_scale), -- 圆角 10 × 标题栏倍率 px
+		fill = Glass.fill_k(config.opacity.menu), scale = state.menu_scale or state.scale,
+		edge = math.max(0, math.min(2, config.opacity.top_bar_border / 0.5)), owner = self,
+	}
+	local halo = 1.6 * glass_scale
+	-- `dark = true`：深色字（正在播放项，白色高亮条上）不加黑色光晕，否则字会被自己的光晕糊成一团。
+	local function with_halo(opts, opacity, dark)
+		if not glass or dark then return opts end
+		opts.border, opts.border_color, opts.blur = halo, '000000', 2.0 * glass_scale
+		opts.opacity = {main = opacity, border = opacity * 0.6}
+		return opts
+	end
 
 	---@param menu MenuStack
 	---@param x number
 	---@param pos number Horizontal position index. 0 = current menu, <0 parent menus, >1 submenu.
 	local function draw_menu(menu, x, pos)
 		local is_current, is_parent, is_submenu = pos == 0, pos < 0, pos > 0
+		local is_hovered = hover_pos ~= nil and pos == hover_pos
 		local menu_opacity = (pos == 0 and 1 or config.opacity.submenu ^ math.abs(pos)) * self.opacity
+		-- 2026-12-22 patch: 明暗跟着光标所在的层级走（self.dim_level = 光标所在那一级的 pos，见 render）：
+		--   光标右边挂着的那一级（pos > 0）和光标所在的这一级是亮的；光标左边更靠外的层级退后 ——
+		--   文字压暗、玻璃底板上再叠一层着色。光标移回某一级，它和它右边的事就恢复亮。
+		-- 键盘操作时照 uosc 原样：左边层级一律压暗。原来挂在右边的下一级只有 opacity.submenu 的不透明度，
+		-- 换成玻璃底板后几乎看不见。
+		local behind = pos < 0 and (not self.mouse_nav or pos < (self.dim_level or 0))
+		local dims = glass and behind
+		if pos ~= 0 and not behind then menu_opacity = self.opacity end
+		if dims then menu_opacity = config.opacity.submenu * self.opacity end
 		-- Scrollable content area coordinates
 		local content_rect = {
 			ax = x + self.padding,
-			ay = menu.top,
+			ay = (self.rows_top or menu.top) + self.anchor_dy,
 			bx = x + self.padding + menu.width,
-			by = menu.top + menu.height,
-		}
+			by = (self.rows_top or menu.top) + self.anchor_dy + menu.height,
+			}
 		-- local ax, ay, bx, by = x + self.padding, menu.top, x + menu.width + self.padding, menu.top + menu.height
 		local draw_title = menu.is_root and menu.title or menu.search
 		local scroll_clip = '\\clip(0,' .. content_rect.ay .. ',' .. display.width .. ',' .. content_rect.by .. ')'
@@ -1408,16 +1543,36 @@ function Menu:render()
 		local blur_action_index = self.mouse_nav and menu.action_index ~= nil
 
 		-- Background
-		ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
+		-- 2026-12-21 patch: 液态玻璃底板（每级菜单一块，一起交给着色器）
+		if glass then
+			glass_opts.owner = self
+			Glass.plate(ass, bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, dims and self.opacity or menu_opacity,
+				dims and {material = 'dark', radius = glass_opts.radius, fill = glass_opts.fill * 2, -- 只叠薄薄一层（不透明度约 0.32）：压暗，但玻璃还能看见
+					scale = glass_opts.scale, edge = glass_opts.edge, owner = self} or glass_opts)
+		end
+		if not glass then ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
 			color = bg,
 			opacity = menu_opacity * config.opacity.menu,
 			radius = self.radius > 0 and math.min(self.radius + self.padding, self.radius * 3) or 0,
 			-- 2026-11-13: 玻璃描边(macOS 菜单风格),配合 opacity.menu=0.7 半透明底;升级覆盖会丢
 			border = math.max(1, round((state.menu_scale or state.scale) / 2)), border_color = 'ffffff',
 		})
+		end
 
 		if is_parent then
 			cursor:zone('primary_down', bg_rect, self:create_action(function() self:slide_in_menu(menu.id, x) end))
+			-- 2026-12-22: 光标移回左边的层级 = 回到那一级（以前要点一下）。面板留在原地，延后到渲染之外执行。
+			if self.mouse_nav and is_hovered and not self.enter_submenu_queued then
+				self.enter_submenu_queued = true
+				local back, back_x = menu, x
+				mp.add_timeout(0.05, function()
+					self.enter_submenu_queued = nil
+					if self:is_alive() and self.mouse_nav then
+						self.stay = {left = back_x}
+						self:slide_in_menu(back.id, back_x)
+					end
+				end)
+			end
 		end
 
 		-- Scrollbar
@@ -1438,6 +1593,24 @@ function Menu:render()
 			cursor:zone('primary_down', submenu_rect, self:create_action(function(shortcut)
 				self:activate_selected_item(shortcut, true)
 			end))
+			-- 2026-12-22 patch: 鼠标移到挂着的二级菜单上就进入这一级（以前要点一下才进去，光标放上去没有反应）。
+			-- 延后到这次渲染之外执行；进上一级 / 菜单已关时不再进入。
+			if self.mouse_nav and not self.enter_submenu_queued
+				and get_point_to_rectangle_proximity(cursor, submenu_rect) <= 0 then
+				self.enter_submenu_queued = true
+				-- 光标移过去只是「进入」已经挂在那里的面板，两块面板都该留在原地：记下二级菜单现在的位置，
+				-- update_coordinates 按它摆放。否则按 uosc 的规矩，新进入的这一级会挪到一级菜单原来的位置上，
+				-- 整串菜单横着滑过去一格，看上去像菜单重新弹出了一次。
+				local submenu, submenu_rect_now = current_item, submenu_rect
+				mp.add_timeout(0.05, function()
+					self.enter_submenu_queued = nil
+					local item = self.current.items and self.current.items[self.current.selected_index]
+					if self:is_alive() and self.mouse_nav and item == submenu then
+						self.stay = {left = submenu_rect_now.ax}
+						self:slide_in_menu(submenu.id, submenu_rect_now.ax)
+					end
+				end)
+			end
 		end
 
 		---@type MenuAction|nil
@@ -1503,7 +1676,9 @@ function Menu:render()
 			local highlight_opacity = 0 + (item.active and 0.8 or 0) + (is_selected and 0.15 or 0)
 			if highlight_opacity > 0 then
 				ass:rect(content_rect.ax, item_ay, content_rect.bx, item_by, {
-					radius = self.radius,
+				-- 2026-12-22: 玻璃底板的圆角比列表自己的圆角大得多，首 / 尾行的高亮条又紧贴底板边，
+				-- 直角会从底板的圆角里露出来（取「底板圆角 − 内边距」，保证始终在底板轮廓以内）
+				radius = glass and math.max(self.radius, glass_opts.radius - self.padding) or self.radius,
 					color = fg,
 					opacity = highlight_opacity * menu_opacity,
 					clip = item_clip,
@@ -1601,9 +1776,9 @@ function Menu:render()
 							color = font_color, opacity = menu_opacity * 0.8, clip = item_clip,
 						})
 					else
-						ass:icon(x, item_center_y, icon_size * 1.5, item.icon, {
+						ass:icon(x, item_center_y, icon_size * 1.5, item.icon, with_halo({
 							color = font_color, opacity = menu_opacity, clip = item_clip,
-						})
+						}, menu_opacity, item.active))
 					end
 				end
 				content_bx = content_bx - icon_size - self.item_padding
@@ -1630,13 +1805,13 @@ function Menu:render()
 				local clip = '\\clip(' .. title_clip_bx + self.item_padding .. ','
 					.. math.max(item_ay, content_rect.ay) .. ',' .. hint_clip_bx .. ','
 					.. math.min(item_by, content_rect.by) .. ')'
-				ass:txt(content_bx, item_center_y, 6, item.ass_safe_hint, {
+				ass:txt(content_bx, item_center_y, 6, item.ass_safe_hint, with_halo({
 					size = self.font_size_hint,
 					color = font_color,
 					wrap = 2,
 					opacity = 0.5 * menu_opacity,
 					clip = clip,
-				})
+				}, 0.5 * menu_opacity, item.active))
 			end
 
 			-- Title
@@ -1650,7 +1825,7 @@ function Menu:render()
 				elseif item.align == 'center' then
 					title_x, align = content_ax + (title_clip_bx - content_ax) / 2, 5
 				end
-				ass:txt(title_x, item_center_y, align, item.ass_safe_title, {
+				ass:txt(title_x, item_center_y, align, item.ass_safe_title, with_halo({
 					size = self.font_size,
 					color = font_color,
 					italic = item.italic,
@@ -1658,7 +1833,7 @@ function Menu:render()
 					wrap = 2,
 					opacity = menu_opacity * (item.muted and 0.5 or 1),
 					clip = clip,
-				})
+				}, menu_opacity * (item.muted and 0.5 or 1), item.active))
 			end
 		end
 
@@ -1737,24 +1912,24 @@ function Menu:render()
 					end
 				end
 
-				ass:icon(rect.ax + icon_size / 2, rect.cy, icon_size, 'search', {
+				ass:icon(rect.ax + icon_size / 2, rect.cy, icon_size, 'search', with_halo({
 					color = fg,
 					opacity = icon_opacity,
 					clip = '\\clip(' ..
 						icon_rect.ax .. ',' .. icon_rect.ay .. ',' .. icon_rect.bx .. ',' .. icon_rect.by .. ')',
-				})
+				}, icon_opacity))
 
 				-- Query/Placeholder
 				local cursor_height_half, cursor_thickness = round(self.font_size * 0.6), round(self.font_size / 12)
 				local cursor_ax = rect.bx + 1
 				if menu.search.query ~= '' then
-					local opts = {
+					local opts = with_halo({
 						size = self.font_size,
 						color = bgt,
 						wrap = 2,
 						opacity = menu_opacity,
 						clip = '\\clip(' .. icon_rect.bx .. ',' .. rect.ay .. ',' .. rect.bx .. ',' .. rect.by .. ')',
-					}
+					}, menu_opacity)
 					local query, cursor = menu.search.query, menu.search.cursor
 					-- Add a ZWNBSP suffix to prevent libass from trimming trailing spaces
 					local head = ass_escape(string.sub(query, 1, cursor)) .. '\239\187\191'
@@ -1767,14 +1942,14 @@ function Menu:render()
 					local placeholder = (menu.search_style == 'palette' and menu.ass_safe_title)
 						and menu.ass_safe_title
 						or (requires_submit and t('type & ctrl+enter to search') or t('type to search'))
-					ass:txt(rect.bx, rect.cy, 6, placeholder, {
+					ass:txt(rect.bx, rect.cy, 6, placeholder, with_halo({
 						size = self.font_size,
 						italic = true,
 						color = bgt,
 						wrap = 2,
 						opacity = menu_opacity * 0.4,
 						clip = '\\clip(' .. rect.ax .. ',' .. rect.ay .. ',' .. rect.bx .. ',' .. rect.by .. ')',
-					})
+						}, menu_opacity * 0.4))
 				end
 
 				-- Selected input indicator for submittable searches.
@@ -1796,14 +1971,14 @@ function Menu:render()
 					clip = '\\clip(' .. cursor_ax .. ',' .. rect.ay .. ',' .. cursor_bx .. ',' .. rect.by .. ')',
 				})
 			else
-				ass:txt(rect.cx, rect.cy, 5, menu.ass_safe_title, {
+				ass:txt(rect.cx, rect.cy, 5, menu.ass_safe_title, with_halo({
 					size = self.font_size,
 					bold = true,
 					color = bgt,
 					wrap = 2,
 					opacity = menu_opacity,
 					clip = '\\clip(' .. rect.ax .. ',' .. rect.ay .. ',' .. rect.bx .. ',' .. rect.by .. ')',
-				})
+				}, menu_opacity))
 			end
 		end
 
@@ -1813,6 +1988,26 @@ function Menu:render()
 		end
 
 		return bg_rect
+	end
+
+	-- 光标落在整串菜单的哪一级上（pos：0 = 当前这一级，-1 = 它左边的一级……；nil = 不在任何一级上）
+	hover_pos = nil
+	if self.mouse_nav then
+		local m, px, p = self.current, self.ax, 0
+		while m do
+			local title = (m.is_root and m.title or m.search) and self.scroll_step or 0
+			local top = (self.rows_top or m.top) + self.anchor_dy - title - self.padding
+			if cursor.x >= px and cursor.x <= px + m.width + self.padding * 2
+				and cursor.y >= top and cursor.y <= top + title + m.height + self.padding * 2 then
+				hover_pos = p
+				break
+			end
+			-- 左边一级画在「这一级的宽度 + 两边 padding + gap」之外
+			local parent = m.parent_menu
+			px = px - m.width - self.padding * 2 - self.gap
+			p, m = p - 1, parent
+		end
+		if hover_pos then self.dim_level = hover_pos end
 	end
 
 	-- Active menu

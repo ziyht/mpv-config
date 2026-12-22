@@ -32,7 +32,9 @@ function Elements:remove(idOrElement)
 end
 
 function Elements:update_proximities()
-	local curtain_render_order = Elements.curtain.opacity > 0 and Elements.curtain.render_order or 0
+	-- 2026-12-21: opacity.curtain = 0 时幕布不画，也不再把排在它下面的元素的接近度清零（同 Element:get_visibility）
+	local curtain_render_order = Elements.curtain.opacity > 0 and config.opacity.curtain > 0
+		and Elements.curtain.render_order or 0
 	local mouse_leave_elements = {}
 	local mouse_enter_elements = {}
 
