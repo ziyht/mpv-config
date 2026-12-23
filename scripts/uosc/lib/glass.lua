@@ -4,7 +4,8 @@
 --   · 着色器 = 仓库 shaders/liquid-glass.glsl，本模块加载时装进 glsl-shaders（lg_on=0 时四个 pass 全部跳过）
 --   · 一帧的流程：各元素在 render 里 plate() 登记底板 → 所有元素画完后 flush()（lib/utils.lua 的 render 末尾）
 --     把这一帧的全部矩形一次交给着色器；标题栏不再自己提交。
--- 坐标：uosc 画布 display.width/height 对应整块 OUTPUT 纹理，「画布坐标 ÷ 画布宽高」就是着色器要的分数。
+-- 坐标：uosc 画布 display.width/height 对应整个窗口。着色器挂在 OUTPUT 钩子上，钩子拿到的纹理只有视频画面那一块
+--   （有黑边时比窗口小），所以「画布坐标 ÷ 画布宽高」还要再换算进画面在窗口里占的那一块（见 flush）。
 -- lg_u = 布局倍率 = 最高一块标题栏底板的高度 ÷ 70（4K/5K 档的胶囊 / 圆钮高 70px = 1，1080p 档 ≈ 0.67）；
 --   着色器里的线宽 / 过渡带 / 投影按它缩放。菜单这类大面板不参与定倍率（否则倍率会被面板高度带跑）。
 -- 矩形分两类交给着色器：
@@ -70,12 +71,25 @@ function Glass.flush()
 		return
 	end
 	local W, H = display.width, display.height
+	-- 视频画面在窗口里占的一块（左上角和宽高，都是窗口的比例）。全屏放有黑边的片子时画面比窗口小，
+	-- 玻璃底板的坐标要按它换算，否则底板会朝画面那边挤过去，和字错开（黑边本身不经着色器，那里只剩 OSD 的淡着色）
+	local dim = mp.get_property_native('osd-dimensions') or {}
+	local vx, vy, vw, vh = 0, 0, 1, 1
+	if (dim.w or 0) > 0 and (dim.h or 0) > 0 then
+		vx, vy, vw, vh = dim.ml / dim.w, dim.mt / dim.h,
+			(dim.w - (dim.ml or 0) - (dim.mr or 0)) / dim.w, (dim.h - (dim.mt or 0) - (dim.mb or 0)) / dim.h
+		if vw <= 0 then vx, vw = 0, 1 end
+		if vh <= 0 then vy, vh = 0, 1 end
+	end
+	-- 画布坐标 → 画面坐标 ÷ 画面宽高
+	local function fx(x) return (x / W - vx) / vw end
+	local function fy(y) return (y / H - vy) / vh end
 	local kv, band, box, hmax = {}, 0, nil, 0
 	for i = 1, #rects do
 		local r, p = rects[i], 'lg_' .. (i - 1)
-		kv[p .. 'x'], kv[p .. 'y'] = fmt(r[1] / W), fmt(r[2] / H)
-		kv[p .. 'w'], kv[p .. 'h'] = fmt(r[3] / W), fmt(r[4] / H)
-		kv[p .. 'r'] = fmt(r[7] / H)
+		kv[p .. 'x'], kv[p .. 'y'] = fmt(fx(r[1])), fmt(fy(r[2]))
+		kv[p .. 'w'], kv[p .. 'h'] = fmt((fx(r[1] + r[3]) - fx(r[1]))), fmt(fy(r[2] + r[4]) - fy(r[2]))
+		kv[p .. 'r'] = fmt(r[7] / H / vh)
 		kv[p .. 'a'] = ('%.2f'):format(r[5])
 		-- k：0 / 1 = 顶栏小底板（深色 / 奶灰），2 = 菜单这类整块面板（深色、不做上下渐变，见着色器）
 		kv[p .. 'k'] = (not r[8] and not r[6]) and '2' or (r[6] and '1' or '0')
@@ -97,15 +111,16 @@ function Glass.flush()
 	if box then
 		-- 外扩 64 × 倍率像素：投影 + 亮边的作用范围（着色器里 d > 48u 就不管了，投影再多一点）
 		local pad = 64 * u
-		kv['lg_mx'], kv['lg_my'] = fmt(math.max(0, box[1] - pad) / W), fmt(math.max(0, box[2] - pad) / H)
-		kv['lg_mw'] = fmt((math.min(W, box[3] + pad) - math.max(0, box[1] - pad)) / W)
-		kv['lg_mh'] = fmt((math.min(H, box[4] + pad) - math.max(0, box[2] - pad)) / H)
+		local x1, y1, x2, y2 = math.max(0, box[1] - pad), math.max(0, box[2] - pad), math.min(W, box[3] + pad), math.min(H, box[4] + pad)
+		kv['lg_mx'], kv['lg_my'] = fmt(fx(x1)), fmt(fy(y1))
+		kv['lg_mw'] = fmt(math.max(0, fx(x2) - fx(x1)))
+		kv['lg_mh'] = fmt(math.max(0, fy(y2) - fy(y1)))
 	else
 		kv['lg_mw'] = '0'
 	end
 	kv['lg_on'] = '1'
 	kv['lg_u'] = ('%.3f'):format(u)
-	kv['lg_band'] = fmt(math.min(1, (band + 64) / H))
+	kv['lg_band'] = fmt(math.max(0, (math.min(1, (band + 64) / H) - vy) / vh))
 	if mp.get_property('video-target-params/gamma') == 'pq' then
 		-- 输出是 PQ（target-colorspace-hint 下 SDR 片也是）。着色器里的「白」锚定在 OSD 白位（= 白字的亮度：
 		--   sub-hdr-peak，没设则是 hdr-reference-white），而不是画面的白位。
