@@ -52,6 +52,17 @@ local function layout_u(hmax)
 	return g.u
 end
 
+-- 2026-12-23 patch: 玻璃底板能画的范围 = 视频画面在窗口里占的一块（x0, y0 = 左上角，w, h = 宽高），
+-- 元素摆放底板（标题栏的全部内容、弹出菜单）时以它为界，不伸进黑边。
+-- 画面太小（宽或高不足窗口一半，比如横屏里的竖屏视频）放不下这些内容的，照旧返回整个窗口。
+function Glass.area()
+	local x0, y0, w, h = 0, 0, display.width, display.height
+	local dim = mp.get_property_native('osd-dimensions') or {}
+	local vw, vh = w - (dim.ml or 0) - (dim.mr or 0), h - (dim.mt or 0) - (dim.mb or 0)
+	if vw >= w / 2 and vh >= h / 2 then x0, y0, w, h = dim.ml, dim.mt, vw, vh end
+	return x0, y0, w, h
+end
+
 -- 把这一帧登记的底板交给着色器；一个都没登记就关掉着色器
 function Glass.flush()
 	local rects, owners = g.rects, g.owners
@@ -91,8 +102,9 @@ function Glass.flush()
 		kv[p .. 'w'], kv[p .. 'h'] = fmt((fx(r[1] + r[3]) - fx(r[1]))), fmt(fy(r[2] + r[4]) - fy(r[2]))
 		kv[p .. 'r'] = fmt(r[7] / H / vh)
 		kv[p .. 'a'] = ('%.2f'):format(r[5])
-		-- k：0 / 1 = 顶栏小底板（深色 / 奶灰），2 = 菜单这类整块面板（深色、不做上下渐变，见着色器）
-		kv[p .. 'k'] = (not r[8] and not r[6]) and '2' or (r[6] and '1' or '0')
+		-- k：0 / 1 = 顶栏小底板（深色 / 奶灰），2 = 菜单这类整块面板 / 指定按面板材质画的小底板
+		--   （深色、不做上下渐变、多透出画面，见着色器）
+		kv[p .. 'k'] = (r[10] or (not r[8] and not r[6])) and '2' or (r[6] and '1' or '0')
 		if r[8] then
 			-- 顶栏区：横带盖到它的底边
 			band = math.max(band, r[2] + r[4])
@@ -148,13 +160,13 @@ end
 
 -- 这块底板能不能交给着色器（槽位没满）；band = true 是标题栏那种顶部小底板（参与定横带和布局倍率），
 -- 否则是菜单这类面板（进窗口包围盒）。radius = 圆角半径（像素）
-local function register(ax, ay, bx, by, visibility, band, milky, radius, owner)
+local function register(ax, ay, bx, by, visibility, band, milky, radius, owner, panel)
 	local w, h = bx - ax, by - ay
 	local rects = g.rects
 	if #rects >= Glass.SLOTS then return false end
-	-- {x, y, w, h, 不透明度, 奶灰材质, 圆角像素, 顶栏区, 所属元素}
+	-- {x, y, w, h, 不透明度, 奶灰材质, 圆角像素, 顶栏区, 所属元素, 按面板材质画}
 	rects[#rects + 1] = {ax, ay, w, h, math.max(0, math.min(1, visibility)), milky and true or false,
-		math.min(radius, w / 2, h / 2), band or nil, owner}
+		math.min(radius, w / 2, h / 2), band or nil, owner, panel or nil}
 	return true
 end
 
@@ -239,19 +251,29 @@ function Glass.shape(ass, tags, path, ...)
 end
 
 -- 圆角矩形路径（r = 高的一半时两端是半圆 = 胶囊；宽高相等时是正圆）
+-- 2026-12-25: 从圆角结束处起笔、顺时针描一圈，不写长度为 0 的线段：原来的写法停在上沿的中间，
+-- libass 会把收尾那段弧漏填（窗口按钮的悬停圆盘缺一块）。
 function Glass.capsule(ass, ax, ay, bx, by, r)
 	local k = glass_k * r
-	local xm = (ax + bx) / 2
-	ass:move_to(xm, ay)
-	ass:line_to(bx - r, ay)
-	ass:bezier_curve(bx - r + k, ay, bx, ay + r - k, bx, ay + r)
-	ass:line_to(bx, by - r)
-	ass:bezier_curve(bx, by - r + k, bx - r + k, by, bx - r, by)
-	ass:line_to(ax + r, by)
-	ass:bezier_curve(ax + r - k, by, ax, by - r - k, ax, by - r)
-	ass:line_to(ax, ay + r)
-	ass:bezier_curve(ax, ay + r - k, ax + r - k, ay, ax + r, ay)
-	ass:line_to(xm, ay)
+	local x, y = ax + r, ay
+	ass:move_to(x, y)
+	local function line(x2, y2) -- 长度为 0 的线段不写
+		if math.abs(x2 - x) < 0.01 and math.abs(y2 - y) < 0.01 then return end
+		x, y = x2, y2
+		ass:line_to(x, y)
+	end
+	local function curve(c1x, c1y, c2x, c2y, x2, y2)
+		x, y = x2, y2
+		ass:bezier_curve(c1x, c1y, c2x, c2y, x, y)
+	end
+	line(bx - r, ay)
+	curve(bx - r + k, ay, bx, ay + r - k, bx, ay + r)
+	line(bx, by - r)
+	curve(bx, by - r + k, bx - r + k, by, bx - r, by)
+	line(ax + r, by)
+	curve(ax + r - k, by, ax, by - r + k, ax, by - r)
+	line(ax, ay + r)
+	curve(ax, ay + r - k, ax + r - k, ay, ax + r, ay)
 end
 
 -- 亮度剖面：bands 自上而下（u = 0 顶 → 1 底），中间高度线性插值
@@ -352,14 +374,15 @@ end
 -- 画一块 Liquid Glass 底板（圆角矩形 / 胶囊 / 正圆）
 -- o = {material = 'milky'|'dark', scale = 回退材质的样式倍率, fill = 底板浓度倍率, edge = 边缘光倍率（仅回退材质）,
 --      boost = 提亮倍率（悬停）, corner = 圆角半径（底板高度的比例，不传 = 胶囊）| radius = 圆角半径（像素）,
---      owner = 登记底板的元素（看门狗用它判断底板是否还可见）, band = true 顶栏小底板（见文件头）}
+--      owner = 登记底板的元素（看门狗用它判断底板是否还可见）, band = true 顶栏小底板（见文件头）,
+--      panel = true 按菜单面板的材质画（不做上下渐变、多透出画面；2026-12-25 窗口按钮用）}
 -- 真模糊版：register 把这块的矩形交给着色器（糊开 / 压暗 / 亮边 / 投影由着色器画，这里只叠一层淡着色）；
 -- 槽位满了等交不出去的底板画 glass_fallback 的纯 OSD 材质。返回是否交给了着色器
 function Glass.plate(ass, ax, ay, bx, by, visibility, o)
 	local w, h = bx - ax, by - ay
 	if visibility <= 0 or w <= 0 or h <= 0 then return false end
 	local real = Glass.available() and register(ax, ay, bx, by, visibility, o.band == true, o.material == 'milky',
-		o.radius or (o.corner or 0.5) * h, o.owner)
+		o.radius or (o.corner or 0.5) * h, o.owner, o.panel == true)
 	if real and o.owner then
 		local owners = g.owners
 		if not itable_index_of(owners, o.owner) then owners[#owners + 1] = o.owner end

@@ -1,4 +1,5 @@
 local Element = require('elements/Element')
+local Glass = require('lib/glass') -- 底板画法 / 可摆放范围（update_dimensions 里也用到，所以要放在文件开头）
 
 ---@alias TopBarButtonProps {icon: string; hover_fg?: string; hover_bg?: string; command: (fun():string)}
 
@@ -176,11 +177,16 @@ function TopBar:update_dimensions()
 	if self.current_chapter then
 		min_hitbox_height = min_hitbox_height + self.title_spacing + self.chapter_size
 	end
-	self.ax = window_border_size
+	-- 2026-12-23 patch: 有黑边时，标题栏的内容（播放列表位置、标题、窗口按钮）收进画面范围：左右靠 ax / bx，
+	-- 上方用 inset_top 把画的内容下移到画面上沿。底板是着色器画在画面上的，画不进黑边。
+	-- 元素自己的矩形（感应鼠标的范围）仍在最上面，鼠标移到窗口顶上照旧能唤出标题栏
+	local x0, y0, vw = Glass.area()
+	self.ax = math.max(window_border_size, x0 + window_border_size)
 	self.ay = window_border_size
-	self.bx = display.width - window_border_size
+	self.bx = math.min(display.width - window_border_size, x0 + vw - window_border_size)
+	self.inset_top = math.max(0, y0 - window_border_size)
 	-- We extend the hitbox so that people with low proximity options can still click on chapter button
-	self.by = math.max(self.size + window_border_size, min_hitbox_height - options.proximity_in)
+	self.by = self.inset_top + math.max(self.size + window_border_size, min_hitbox_height - options.proximity_in)
 end
 
 function TopBar:toggle_title()
@@ -233,16 +239,17 @@ end
 -- 标题 / 副标题 / 章节 / 「2/2」胶囊：烟色玻璃，白字加柔和的黑色光晕。
 -- 2026-12-21 patch: 底板的画法、给着色器登记矩形、整帧提交都抽到了 lib/glass.lua（弹出菜单共用同一套），
 -- 标题栏只决定在哪画；着色器在所有元素画完后由 lib/utils.lua 的 render 统一提交。
-local Glass = require('lib/glass')
 local GLASS_CORNER = Glass.CORNER -- 方形底板的圆角（= 底板高度 × 该比例；0.5 = 胶囊）
 
 function TopBar:render()
 	local visibility = self:get_visibility()
 	if visibility <= 0 then return end
 	local ass = assdraw.ass_new()
+	-- 画的内容的上沿（有上方黑边时 = 画面上沿，见 update_dimensions）
+	local top = self.ay + self.inset_top
 	-- `by` might be artificially extended so people with low proximity options
 	-- can still click on chapter button, so we can't use it for rendering.
-	local ax, ay, bx, by = self.ax, self.ay, self.bx, self.ay + self.size
+	local ax, ay, bx, by = self.ax, top, self.bx, top + self.size
 	local margin = math.floor((self.size - self.font_size) / 4)
 	local tb_scale = state.topbar_scale or state.scale
 	-- 液态玻璃样式倍率 = 标题栏档位 ÷ 基准档（1080 档 1，4K/5K 档 1.5，档间随标题栏平滑）；边缘光倍率由 opacity.top_bar_border 控制
@@ -284,6 +291,7 @@ function TopBar:render()
 			elseif glass then
 				Glass.plate(ass, bg_ax, bg_ay, bg_bx, bg_by, visibility, {
 					material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.top_bar_buttons), edge = glass_edge,
+					panel = true, -- 未悬停的底板与菜单同材质：不做上下渐变，比标题底板多透出画面（2026-12-25）
 				})
 			end
 
@@ -315,7 +323,7 @@ function TopBar:render()
 	if main_title or state.has_playlist then
 		local padding = round(self.font_size / 2)
 		local left_aligned = options.top_bar_controls == 'left'
-		local title_ax, title_bx, title_ay = ax + margin, bx - margin, self.ay + margin
+		local title_ax, title_bx, title_ay = ax + margin, bx - margin, top + margin
 
 		-- Playlist position
 		-- 2026-12-13 patch: 字号可分档（playlist_font_size）；底板高 = 字号 × 1.75，在标题栏内垂直居中。
@@ -346,12 +354,12 @@ function TopBar:render()
 			local ax = left_aligned and title_bx - rect_width or title_ax
 			local rect = {
 				ax = ax,
-				ay = self.ay + (self.size - rect_height) / 2,
+				ay = top + (self.size - rect_height) / 2,
 				bx = ax + rect_width,
-				by = self.ay + (self.size + rect_height) / 2,
+				by = top + (self.size + rect_height) / 2,
 			}
 			-- 命中区：横向取底板，纵向放大到整个标题栏（底板小也好点）
-			local hit_rect = {ax = rect.ax, ay = self.ay, bx = rect.bx, by = by}
+			local hit_rect = {ax = rect.ax, ay = top, bx = rect.bx, by = by}
 			local is_hover = get_point_to_rectangle_proximity(cursor, hit_rect) <= 0
 			if is_solid then
 				-- 浅底深字的旧样式：几何与旧版完全一致（title_ay..by − margin）
@@ -398,8 +406,8 @@ function TopBar:render()
 				local rect_width = math.min(rect_ideal_width, title_bx - title_ax)
 				local ax = left_aligned and title_bx - rect_width or title_ax
 				-- 2026-12-13 patch: 底板高 = 字号 × 1.75，在标题栏内垂直居中（原为 栏高 − 2×边距）
-				local plate_height = math.min(round(self.font_size * 1.75), by - self.ay)
-				local t_ay = self.ay + (by - self.ay - plate_height) / 2
+				local plate_height = math.min(round(self.font_size * 1.75), by - top)
+				local t_ay = top + (by - top - plate_height) / 2
 				local by = t_ay + plate_height
 				local title_rect = {ax = ax, ay = t_ay, bx = ax + rect_width, by = by}
 

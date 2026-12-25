@@ -360,15 +360,22 @@ function Menu:update_content_dimensions()
 	self:update_dimensions()
 end
 
+-- 2026-12-23 patch: 能摆放菜单的范围（x0, y0 = 左上角，w, h = 宽高，见 Glass.area）：菜单的玻璃底板由着色器
+-- 画在视频画面上，画不进黑边，所以有黑边时菜单连同底板整个落在画面里，放不下再往里挪。
+function Menu:usable_area() return Glass.area() end
+
 function Menu:update_dimensions()
 	-- Coordinates and sizes are of the scrollable area. Title is rendered
 	-- above it, so we need to account for that in max_height and ay position.
 	-- This is a debt from an era where we had different cursor event handling,
 	-- and dumb titles with no search inputs. It could use a refactor.
 	local margin = round(self.item_height / 2)
+	-- 2026-12-23 patch: 尺寸按可摆放范围算；下面的 menu.top 先相对范围的左上角，算完再加回偏移
+	local x0, y0, vw, vh = self:usable_area()
+	self.area = {x0 = x0, y0 = y0, w = vw, h = vh}
 	local external_buttons_reserve = display.width / self.item_height > 14 and self.scroll_step * 6 - margin * 2 or 0
-	local width_available = display.width - margin * 2 - self.padding * 2 - external_buttons_reserve
-	local height_available = display.height - margin * 2 - self.padding * 2
+	local width_available = vw - margin * 2 - self.padding * 2 - external_buttons_reserve
+	local height_available = vh - margin * 2 - self.padding * 2
 	local min_width = math.min(self.min_width, width_available)
 
 	self.has_search = false
@@ -384,16 +391,18 @@ function Menu:update_dimensions()
 		menu.height = math.min(content_height - self.item_spacing, max_height)
 		menu.top = clamp(
 			title_height + margin + self.padding,
-			menu.search and math.min(menu.search.min_top, menu.search.source.top) or height_available,
+			menu.search and math.min(menu.search.min_top, menu.search.source.top - y0) or height_available,
 			round((height_available - menu.height + title_height) / 2)
 		)
 		if menu.search then
-			menu.search.min_top = math.min(menu.search.min_top, menu.top)
+			menu.search.min_top = math.min(menu.search.min_top, menu.top + y0)
 			menu.search.max_width = math.max(menu.search.max_width, menu.width)
 		end
 		menu.scroll_height = math.max(content_height - menu.height - self.item_spacing, 0)
 		self:set_scroll_to(menu.scroll_y, menu.id) -- clamps scroll_y to scroll limits
 	end
+
+	for _, menu in ipairs(self.all) do menu.top = menu.top + y0 end
 
 	-- 2026-12-22: 整串菜单（各级，包括挂在右边的下一级）的行上沿对齐到最高那一份的上沿。uosc 原来是每一份
 	-- 各自在屏幕里垂直居中，短的那份就掉到中间；三级菜单这种一长一短的，看着像放错了位置。
@@ -435,16 +444,19 @@ end
 -- 两种情况都把整条链一起收拾：当前这一级必须完整在屏内，之后才尽量不让最左边的父菜单出左边。
 function Menu:update_coordinates()
 	local menu = self.current
-	local W, H, margin, pad = display.width, display.height, round(self.item_height / 2), self.padding
+	local area = self.area or {x0 = 0, y0 = 0, w = display.width, h = display.height}
+	local x0, y0, W, H = area.x0, area.y0, area.w, area.h
+	local margin, pad = round(self.item_height / 2), self.padding
+	local left, right = x0 + margin, x0 + W - margin
 	local plate_w = menu.width + pad * 2
-	local centered = round((W - menu.width) / 2 - pad)
+	local centered = round((W - menu.width) / 2 - pad) + x0
 
 	-- 当前这一级的底板左边缘放到 want，按整条链不出屏平移后返回
 	local function place(want)
-		local left, right = self:chain_bounds(want)
-		local shift = math.min(0, W - margin - right)
-		local push = margin - (left + shift)
-		if push > 0 then shift = shift + math.min(push, W - margin - (right + shift)) end
+		local chain_left, chain_right = self:chain_bounds(want)
+		local shift = math.min(0, right - chain_right)
+		local push = left - (chain_left + shift)
+		if push > 0 then shift = shift + math.min(push, right - (chain_right + shift)) end
 		return want + shift
 	end
 
@@ -456,19 +468,19 @@ function Menu:update_coordinates()
 		self.stay = nil
 	elseif a then
 		local gap = self.gap * 2
-		ax = place(clamp(margin, a.x + a.w / 2 - plate_w / 2, W - margin - plate_w))
-		local left, right, lo, hi = self:chain_bounds(ax)
-		if a.y + a.h / 2 > H / 2 then
+		ax = place(clamp(left, a.x + a.w / 2 - plate_w / 2, right - plate_w))
+		local chain_left, chain_right, lo, hi = self:chain_bounds(ax)
+		if a.y + a.h / 2 > y0 + H / 2 then
 			-- 弹在上方：面板下面的脚注（帮助图标 + 说明）要落在菜单和按钮之间
 			if menu.footnote then gap = gap + self.font_size * 2 end
 			dy = a.y - gap - hi
 		else
 			dy = a.y + a.h + gap - lo
 		end
-		dy = math.max(margin - lo, math.min(dy, H - margin - hi))
-		if hi + dy > a.y and lo + dy < a.y + a.h and right > a.x and left < a.x + a.w then
-			ax = place(a.x - gap - plate_w >= margin and a.x - gap - plate_w
-				or math.min(a.x + a.w + gap, W - margin - plate_w))
+		dy = math.max(y0 + margin - lo, math.min(dy, y0 + H - margin - hi))
+		if hi + dy > a.y and lo + dy < a.y + a.h and chain_right > a.x and chain_left < a.x + a.w then
+			ax = place(a.x - gap - plate_w >= left and a.x - gap - plate_w
+				or math.min(a.x + a.w + gap, right - plate_w))
 		end
 	end
 	self.anchor_dx, self.anchor_dy = ax - centered, dy
@@ -1699,7 +1711,8 @@ function Menu:render()
 				actions_rect = {
 					ay = item_ay + margin,
 					by = item_by - margin,
-					is_outside = place == 'outside' and display.width - bg_rect.bx + margin * 2 > rect_width,
+					is_outside = place == 'outside' and (self.area and self.area.x0 + self.area.w or display.width)
+					- bg_rect.bx + margin * 2 > rect_width,
 				}
 				actions_rect.bx = actions_rect.is_outside and bg_rect.bx + margin + rect_width or
 					content_rect.bx - margin
