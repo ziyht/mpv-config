@@ -3,6 +3,31 @@
 > 配置变更时间线。**新条目加在最上面**,格式:日期 → 摘要 | 提交号。
 > 完整细节看 `git log`;本文件只留一行摘要。
 
+## 2026-12-26
+- 新增 `install.sh`：把本项目链接为 mpv 配置目录（默认 `~/.config/mpv`，支持 `--target` / `--force` / `--backup` / `--uninstall`；默认不改动已有的软链接或真实目录）。同日 GitHub 仓库改名为 `ziyht/mpv-glass` | c871074
+- 整理项目：界面脚本 `uosc` 改名为 `ui_glass`（`scripts/uosc/` → `scripts/ui_glass/`，`script-opts/uosc.conf` → `ui_glass.conf`，`uosc-*` 参数名、`script-binding uosc/…`、`script-message-to uosc` 等引用同步；保留 `UPDATES.md` 历史记录、上游链接和字体文件名）。移除备份文件（`scripts.bak/`、`mpv.bak.conf`、`uosc_lang.conf.bak`）和未加载的示例配置（`input_easy.conf`、`input_list.conf`、`input_scripts.conf`、`input_uosc.conf`） | 5c9adcf
+
+## 2026-12-25
+- 快进快退提示：`osd-on-seek` 改为 `no` 关掉 mpv 内置的粗进度条，`input.conf` 给左右方向键（含 Shift 精确跳转）加上 `flash-timeline`，跳转时亮出界面自己的时间轴约 1 秒。窗口三按钮改用与菜单相同的底板，透明度向菜单 / 播放列表看齐 | a2c30bf
+
+## 2026-12-23
+- 修复全屏有黑边时玻璃底板与文字错位：着色器拿到的纹理只有视频画面区域（不含黑边），原先坐标按整个窗口换算，玻璃被挤向画面一侧；现按 `osd-dimensions` 的黑边把底板、菜单包围盒、标题栏横带换算进画面区域。菜单字号分档 4K / 5K 档 14.5 → 20，与 1080 档一致 | 44bfaa1
+
+## 2026-12-22
+- 液态玻璃菜单：弹出菜单和播放列表改成与标题栏同材质的玻璃，共用模块 `lib/glass.lua`（从 TopBar 抽出底板画法与着色器登记，整帧统一提交）。着色器槽位 8 → 16，除顶部横带外增加菜单窗口区域，面板不做上下渐变。菜单记住被点击的按钮，对着按钮弹出（控制栏上方 / 标题栏下方）且不出屏，键盘打开仍居中；`opacity` 的 `curtain` 0.4 → 0。文字改为白字加黑色光晕；修复光标移开后菜单闪烁；多级菜单各行上沿对齐，光标移到下一级即进入、移回上一级即返回，面板不再重弹 | 312894b
+
+## 2026-12-21
+- 窗口三按钮与标题底板改用同一种深色玻璃，图标改为白图标带黑色光晕，删除旧的图标画法；亮画面上底板压暗 46% → 38%，更加通透 | e36b836
+
+## 2026-12-13
+- 液态玻璃标题栏：新增 `shaders/liquid-glass.glsl`，在输出画面上做真实的模糊 / 折射，标题、播放位置、窗口按钮改用玻璃底板（白字加柔和黑色光晕，方形底板圆角 = 高度 × `GLASS_CORNER`，窗口按钮保持正圆）；关闭按钮悬停恢复为红底白叉。界面改为分档大小：每个界面元素一张档位表（`*_tiers`），逻辑在 `lua-modules/tiered.lua`，另加 `scripts/tiered_osd.lua` 负责字幕和 OSD 提示文字分档。FHDR 冲 / 贴 / 通三档的界面白点统一为 2000 nit | 3fba172
+
+## 2026-12-01
+- FHDR 字幕链修复：`blend-subtitles` 由 `video` 改为 `no`（blend 模式下字幕在 tone-map 后叠加，锚在 203 nit 的字幕贴在 2000 nit 画面上必然偏暗）；`sdrboost` 各方案的字幕峰值跟随自身锚点（冲 = 203 / 贴 = 530 / 通 = 2000），全局 `sub-hdr-peak=530` 只用于非 FHDR 场景。修复 `[HDR-PQ]` 段吞掉配置的问题；文本字幕字体改为霞鹜文楷 Light，与 ASS 字幕统一 | d206909
+
+## 2026-11-21
+- mpv 0.42 → 0.41 回退：brew 自动升级到 0.42 后在 macOS 上出现 EDR 回归（窗口在 XDR 屏上创建时 EDR 协商失败，FHDR 参数正常但屏幕不上 EDR；`video-reload` 和 SVP 滤镜重配会把 EDR 打回 203 nit；并出现双层 UI），固定回自编译的 0.41 | 61ce845
+
 ## 2026-11-13
 - auto_maximize 重写为 `scripts/auto_maximize.lua` 一次性判定（海涛实测反馈"时好时坏/四周黑边"定位收尾）：原 `[auto_maximize]` 条件 profile 的 cond 引用 `display-width/height`——**该属性实为当前窗口实时尺寸而非注释以为的屏幕物理分辨率**，4K 源最大化动画途中 display-height 瞬时超过视频高 → 条件翻假 → profile-restore 还原 → 窗口缩回 → 条件又真 → 死循环振荡（表现：窗口弹跳、uosc 边框在窗口态反复出现=黑边闪烁、时间线反复 obstructed=细条时有时无）。脚本改为 file-loaded 后 0.15s 与当时窗口一次性比较，超屏即 window-maximized=yes，之后不再干预——实测一次触发零振荡。mpv.conf 原 profile 注释保留存档。另 `window_border_size` 2→0 移除 uosc 窗口黑边框（海涛要求） | e2983d1
 - 细进度条根治（`progress=windowed`→`always`）：真正根因是 4K 视频→auto_maximize 自动最大化→windowed 语义下最大化/全屏**完全不显示**细条，且调小窗口会被 profile 再次最大化，故"小窗也看不到"。always 后最大化/全屏均显示。实测(4K 视频自动最大化态,dump 无扰动抓取)：细条渲染 ✓ 贴底距底=0 ✓ 收起保底 alpha 3F/8C=0.75/0.45 ✓。同场三修齐活：贴底补丁(窗口态消除 border 带)+收起可见性(暗画面)。另：此前"15px 空隙"测量系解析错误(顶边当底边)，窗口态实际仅 ~4-7px | a0e8a0c
