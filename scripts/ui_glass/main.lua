@@ -125,7 +125,7 @@ defaults = {
 	animation_duration = 100,
 	-- 2026-12-26: 液态玻璃风格（classic = 现有外观；liquid = 边缘折射/色散/高光 + 相邻底板融合）与自动压暗底色
 	['glass-style'] = 'classic',
-	['glass-auto-dim'] = 'auto', -- auto = 跟随风格（liquid 开、classic 关）；yes / no
+	['glass-auto-dim'] = 'auto', -- 2026-12-26: auto = 默认关（液态风格与参考项目一致不压暗，保证透光率）；yes 才压暗；no = 关
 	refine = '',
 	flash_duration = 1000,
 	proximity_in = 40,

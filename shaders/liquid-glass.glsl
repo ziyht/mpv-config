@@ -19,7 +19,8 @@
 // 2026-12-26: 新增 glass-style=liquid（外观取自 MajorVon/mpv-liquid-glass 的「液态」主题，LGPL-2.1，移植处见
 // lg_liq_box / lg_liquid 段首的来源说明）、自动压暗底色（思路来自同一项目，按本项目结构独立实现）与时间平滑。
 // classic（默认）风格的合成代码保持原样。
-// 液态风格的光学参数 lg_refract / lg_disp / lg_fresnel / lg_vib / lg_blur 取 liquid-glass 主题的值，
+// 液态风格的光学参数 lg_refract / lg_disp / lg_fresnel / lg_vib / lg_blur 取 liquid-glass 主题运行时的值
+// （2026-12-26 实测参考项目 shader.lua 下发的 mzg_*：refract=1.00、disp=0.35、fresnel=0.70、vib=1.00、blur=0.14），
 // classic 风格不读它们（着色器指令之间不能夹注释，所以说明写在这里）。
 //!PARAM lg_on
 //!TYPE DYNAMIC int
@@ -498,17 +499,17 @@
 //!TYPE DYNAMIC float
 //!MINIMUM 0.0
 //!MAXIMUM 1.5
-0.65
+0.70
 //!PARAM lg_vib
 //!TYPE DYNAMIC float
 //!MINIMUM 0.8
 //!MAXIMUM 1.6
-1.15
+1.00
 //!PARAM lg_blur
 //!TYPE DYNAMIC float
 //!MINIMUM 0.0
 //!MAXIMUM 1.0
-0.24
+0.14
 
 //!BUFFER LG_ACC_STATE
 //!VAR float acc_mean[2304];
@@ -875,23 +876,12 @@ vec4 lg_liquid(vec4 c, vec2 p, bool pq, float wn) {
     if (d > 48.0 * u)
         return c;
 
-    if (d > 0.0) {
-        // 2026-12-26 fix: 投影不沿用参考项目的宽度。参考项目的投影很宽（约 40 px 的高斯），而脚本只为菜单链的
-        // 包围盒外扩 64 × lg_u 个像素，宽投影在包围盒边上被硬生生切掉，亮画面下菜单四周就出现一圈直边的暗框。
-        // 这里改用与 classic 相同的投影（偏移 9、宽度 16 个布局像素），在包围盒之内就淡出到看不见，
-        // 并且沿着菜单的圆角轮廓向外渐隐。
-        if (lg_shadow > 0.0) {
-            LgSurf shadow_surface = lg_liq_surface(p - vec2(0.0, 9.0 * lg_u));
-            float ds = max(shadow_surface.distance_px, 0.0) / (16.0 * lg_u);
-            vec3 s = HOOKED_tex(HOOKED_pos).rgb;
-            if (pq) s = lg_in(s, wn);
-            float under = dot(s, luma);
-            float k = lg_shadow * shadow_surface.material.x * mix(0.06, 0.15, smoothstep(0.15, 0.85, under));
-            c.rgb *= 1.0 - k * exp(-0.5 * ds * ds);
-        }
-        if (d >= 0.5)
-            return c;
-    }
+    // 2026-12-26: 液态风格不画外圈投影。实测参考项目 Liquid 主题的投影（偏移 8、sigma 18 布局 px）
+    // 在亮画面下紧贴底板处仍压暗约 14%，并向外的 48 布局 px 内都能量到；用户要的是底板外看不到一圈阴影，
+    // 所以整段去掉外投影，底板外只保留 0.5 px 抗锯齿过渡，包围盒边缘不会留下被切断的暗框或硬边
+    // （classic 风格的投影保持原样）。
+    if (d >= 0.5)
+        return c;
 
     float bezel = max(material.z * (1.0 + 0.35 * lg_lens) * (1.0 + 0.25 * menu), 0.5);
     float depth = max(-d, 0.0);
@@ -965,10 +955,9 @@ vec4 lg_liquid(vec4 c, vec2 p, bool pq, float wn) {
                    + LGC_tex(clamp(q0 - vec2(0.0, o.y), vec2(0.0), vec2(1.0))).rgb) / 5.0;
     if (pq) surround = lg_in(surround, wn);
 
-    // 鲜艳度（面板略高）
+    // 鲜艳度：参考项目「液态」主题运行时下发的 vib 是 1.00（clear / regular 都是），不额外加饱和
     float l = dot(g, luma);
-    float vib = mix(lg_vib, 1.20, menu);
-    g = clamp(mix(vec3(l), g, vib), 0.0, 1.0);
+    g = clamp(mix(vec3(l), g, lg_vib), 0.0, 1.0);
 
     // Liquid 模式不加暗色罩层，只保留一点晶体般的提亮
     float under = dot(surround, luma);
@@ -977,10 +966,9 @@ vec4 lg_liquid(vec4 c, vec2 p, bool pq, float wn) {
         g = g + lg_tone * 0.048 * (1.0 - under_c * 0.72) * vec3(0.95, 0.98, 1.0);
     }
 
-    // 玻璃体本身的着色（原版 Liquid Clear 12%，菜单 24%）
-    vec3 tint_col = vec3(0.09, 0.094, 0.11);
-    float tint_amt = mix(0.12, 0.24, menu);
-    g = mix(g, tint_col, tint_amt);
+    // 2026-12-26: 玻璃体不再叠暗色着色。参考项目「液态」主题（theme.lua registry liquid-glass）的
+    // glass_opacity / menu_glass_opacity 都是 0，运行时发给着色器的 mzg_tint_a / mzg_tint_a_m 实测为 0.00
+    // （MATERIALS 表里的 12%/24% 当前 shader.lua 并未使用）；原先叠 24% 暗色是底板发灰、不够透的主因之一。
 
     // 2026-12-26: 自动压暗底色（本项目的功能）：亮画面下把玻璃体压深，保证白色文字可读。
     // HDR/PQ 下同样以 lg_white 为锚点。参考项目的压暗（ACC）在 Liquid 模式下只作用于控件的第二层玻璃，

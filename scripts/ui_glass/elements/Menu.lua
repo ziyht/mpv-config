@@ -1628,7 +1628,7 @@ function Menu:render()
 			glass_opts.owner = self
 			Glass.plate(ass, bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, dims and self.opacity or menu_opacity,
 				dims and {material = 'dark', radius = glass_opts.radius, fill = glass_opts.fill * 2, -- 只叠薄薄一层（不透明度约 0.32）：压暗，但玻璃还能看见
-					scale = glass_opts.scale, edge = glass_opts.edge, owner = self} or glass_opts)
+					scale = glass_opts.scale, edge = glass_opts.edge, owner = self, veil = true} or glass_opts)
 		end
 		if not glass then ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
 			color = bg,

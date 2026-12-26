@@ -30,7 +30,7 @@ local g = {
 	last_exact_time = nil,
 	-- 2026-12-26: 玻璃风格 / 自动压暗（右键菜单可切，持久化在 main.lua）
 	style = 'classic', -- 'classic' | 'liquid'
-	auto_dim = 'auto', -- 'auto' | 'yes' | 'no'
+	auto_dim = 'auto', -- 'auto'（默认关） | 'yes'（亮画面压暗） | 'no'
 	acc_gen = 1, -- 自动压暗时间平滑的重置代号（切换风格/开关时 +1）
 }
 local settle_timer = nil
@@ -111,7 +111,9 @@ function Glass.anim_end()
 end
 
 local function effective_auto_dim(style, auto_dim)
-	return auto_dim == 'yes' or (auto_dim == 'auto' and style == 'liquid')
+	-- 2026-12-26: 参考项目的「液态」主题不压暗面板（ACC 在 Liquid 下只作用于第二层控件，而该主题 control_glass=0），
+	-- 实测面板透光率约 0.97；这里 auto 改为默认关，只有显式选「开」才在亮画面压暗底色（可读性优先于透明度时用）。
+	return auto_dim == 'yes'
 end
 
 -- 设置玻璃风格 / 自动压暗（main.lua 启动读取配置和 state 后调用；菜单切换时再次调用）
@@ -563,7 +565,12 @@ function Glass.plate(ass, ax, ay, bx, by, visibility, o)
 			ax, ay + sh.offset_y * s, bx, by + sh.offset_y * s, r)
 	end
 	-- 2. 玻璃体
-	Glass.shape(ass, Glass.color(st.body.color, body * visibility), Glass.capsule, ax, ay, bx, by, r)
+	-- 2026-12-26: 液态风格的真模糊底板不再叠 ASS 暗色填充（参考项目「液态」主题 shader_fill_alpha 返回 0xFF = 全透明，
+	-- 画面完全由着色器合成）；原来 0.08 × fill_k(1)=2.5 → 20% 的暗罩是底板不够透的主因之一。
+	-- 只有被压暗的父级菜单（o.veil = true，原来靠 fill×2 叠出压暗层）仍画这层暗罩；classic 保持原样。
+	if not (real and g.style == 'liquid' and not o.veil) then
+		Glass.shape(ass, Glass.color(st.body.color, body * visibility), Glass.capsule, ax, ay, bx, by, r)
+	end
 	if real then return true end
 	-- 3. 顶部提亮
 	sheen(ass, st.sheen, ax, ay, bx, by, r, visibility)
