@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # 把本项目链接为 mpv 的配置目录（默认 ~/.config/mpv）
 #
+# 安装（两步）:
+#   1. git clone git@github.com:ziyht/mpv-glass.git ~/.config/mpv-glass
+#      （SSH 不可用时改用 HTTPS: git clone https://github.com/ziyht/mpv-glass.git ~/.config/mpv-glass）
+#   2. ~/.config/mpv-glass/install.sh
+#
 # 用法:
 #   ./install.sh                    链接到默认目标 ~/.config/mpv
 #   ./install.sh --target <路径>    指定目标位置
@@ -19,6 +24,11 @@ set -euo pipefail
 usage() {
 	cat <<'EOF'
 用法: install.sh [选项]
+
+安装步骤:
+  1. git clone git@github.com:ziyht/mpv-glass.git ~/.config/mpv-glass
+     （SSH 不可用时改用 HTTPS: git clone https://github.com/ziyht/mpv-glass.git ~/.config/mpv-glass）
+  2. ~/.config/mpv-glass/install.sh
 
 把本项目链接为 mpv 的配置目录（默认 ~/.config/mpv）。
 
