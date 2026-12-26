@@ -97,7 +97,7 @@ defaults = {
 	top_bar_title_size_tiers = '', -- 标题栏标题字号
 	top_bar_icon_size_tiers = '', -- 标题栏窗口按钮图标
 	top_bar_playlist_size_tiers = '', -- 标题栏播放列表位置标记（2/2）字号
-	menu_min_width = 260,
+	menu_min_width = 120,
 	menu_padding = 4,
 	menu_type_to_search = true,
 

@@ -336,23 +336,55 @@ function Menu:update_content_dimensions()
 	self.item_padding = round((self.item_height - self.font_size) * 0.6)
 	self.scroll_step = self.item_height + self.item_spacing
 
-	local title_opts = {size = self.font_size, italic = false, bold = false}
+	-- 2026-12-26 patch: 宽度按内容算（原来 menu_min_width=260 的最小宽度几乎总是盖过内容，短菜单右侧空一大片）。
+	-- 每项按 render 的实际排版算全：标题、快捷键提示、图标（含子菜单箭头 / 复选标记）、选中行内嵌的操作按钮，
+	-- 以及它们之间的 item_padding 间距；再留一点余量（字号的 10%，至少 2px），避免描边光晕 / 字距误差导致截断。
+	-- 文字宽度由 lib/text.lua 的 text_width 逐个字符按实际字体渲染宽度测量（非按字符数估算）。
+	local text_safety = math.max(2, round(self.font_size * 0.1))
+	local title_opts = {size = self.font_size, italic = false, bold = true}
 	local hint_opts = {size = self.font_size_hint}
 
 	for _, menu in ipairs(self.all) do
-		title_opts.bold, title_opts.italic = true, false
-		local max_width = text_width(menu.title, title_opts) + 2 * self.item_padding
+		local title_width = text_width(menu.title, title_opts)
+		local max_width = (title_width > 0 and title_width + text_safety or 0) + 2 * self.item_padding
 
-		-- Estimate width of a widest item
 		for _, item in ipairs(menu.items) do
-			local icon_width = item.icon and self.font_size or 0
+			title_opts.italic = item.italic or false
 			item.title_width = text_width(item.title, title_opts)
 			item.hint_width = text_width(item.hint, hint_opts)
-			local spacings_in_item = 1 + (item.title_width > 0 and 1 or 0)
-				+ (item.hint_width > 0 and 1 or 0) + (icon_width > 0 and 1 or 0)
-			local estimated_width = item.title_width + item.hint_width + icon_width
-				+ (self.item_padding * spacings_in_item)
-			if estimated_width > max_width then max_width = estimated_width end
+			title_opts.italic = false
+
+			local item_title_width = item.title_width > 0 and item.title_width + text_safety or 0
+			local item_hint_width = item.hint_width > 0 and item.hint_width + text_safety or 0
+			local icon_width = item.icon and self.font_size or 0
+
+			-- 与 render 对应：标题从 content_ax 起，提示靠右到 content_bx；有图标时 content_bx 再让出图标和间距。
+			-- 标题 + 提示之间、提示左侧（没有标题时）各留一个 item_padding（render 的 clip 也按这个间距留白）。
+			local required = 2 * self.item_padding + item_title_width + item_hint_width
+			if item_hint_width > 0 then required = required + self.item_padding end
+			if icon_width > 0 then
+				required = required + icon_width + self.item_padding
+			end
+
+			-- 选中行内嵌的操作按钮（播放列表的上移 / 下移 / 删除等）会占住右侧并裁剪标题：
+			-- 按 render 里的按钮条宽度给标题留足位置，选中时标题也不被截断。
+			local actions = not item.items and (item.actions or menu.item_actions)
+			local place = item.actions_place or menu.item_actions_place
+			if actions and #actions > 0 and place ~= 'outside' and item_title_width > 0 then
+				local count = 0
+				for _, action in ipairs(actions) do
+					if not (action.filter_hidden and menu.search) then count = count + 1 end
+				end
+				if count > 0 then
+					local margin = self.gap * 2
+					local size = self.item_height - margin * 2
+					local rect_width = size * count + margin * (count - 1)
+					local with_actions = item_title_width + self.item_padding + margin + rect_width + self.gap * 2
+					if with_actions > required then required = with_actions end
+				end
+			end
+
+			if required > max_width then max_width = required end
 		end
 
 		menu.max_width = max_width
