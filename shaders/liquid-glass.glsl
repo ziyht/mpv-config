@@ -875,13 +875,17 @@ vec4 lg_liquid(vec4 c, vec2 p, bool pq, float wn) {
         return c;
 
     if (d > 0.0) {
+        // 2026-12-26 fix: 投影不沿用参考项目的宽度。参考项目的投影很宽（约 40 px 的高斯），而脚本只为菜单链的
+        // 包围盒外扩 64 × lg_u 个像素，宽投影在包围盒边上被硬生生切掉，亮画面下菜单四周就出现一圈直边的暗框。
+        // 这里改用与 classic 相同的投影（偏移 9、宽度 16 个布局像素），在包围盒之内就淡出到看不见，
+        // 并且沿着菜单的圆角轮廓向外渐隐。
         if (lg_shadow > 0.0) {
-            LgSurf shadow_surface = lg_liq_surface(p - vec2(0.0, 8.0 * u));
-            float ds = max(shadow_surface.distance_px, 0.0) / (18.0 * u);
-            vec3 s = LGC_tex(HOOKED_pos).rgb;
+            LgSurf shadow_surface = lg_liq_surface(p - vec2(0.0, 9.0 * lg_u));
+            float ds = max(shadow_surface.distance_px, 0.0) / (16.0 * lg_u);
+            vec3 s = HOOKED_tex(HOOKED_pos).rgb;
             if (pq) s = lg_in(s, wn);
             float under = dot(s, luma);
-            float k = lg_shadow * shadow_surface.material.x * mix(0.05, 0.14, smoothstep(0.15, 0.85, under));
+            float k = lg_shadow * shadow_surface.material.x * mix(0.06, 0.15, smoothstep(0.15, 0.85, under));
             c.rgb *= 1.0 - k * exp(-0.5 * ds * ds);
         }
         if (d >= 0.5)
