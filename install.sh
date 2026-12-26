@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # 把本项目链接为 mpv 的配置目录（默认 ~/.config/mpv）
 #
-# 安装（两步）:
-#   1. git clone git@github.com:ziyht/mpv-glass.git ~/.config/mpv-glass
-#      （SSH 不可用时改用 HTTPS: git clone https://github.com/ziyht/mpv-glass.git ~/.config/mpv-glass）
-#   2. ~/.config/mpv-glass/install.sh
+# 安装:
+#   curl -fsSL https://raw.githubusercontent.com/ziyht/mpv-glass/main/install.sh | bash
 #
 # 用法:
-#   ./install.sh                    链接到默认目标 ~/.config/mpv
+#   ./install.sh                    使用默认目标（~/.config/mpv）
 #   ./install.sh --target <路径>    指定目标位置
 #   ./install.sh --force            目标是软链接但指向别处时，替换为指向本项目的软链接
 #   ./install.sh --backup           目标是真实目录/文件时，先改名为 <目标>.bak.<时间戳> 再链接
@@ -21,14 +19,82 @@
 
 set -euo pipefail
 
+# 判断运行方式：stdin 管道（$BASH_SOURCE 为空）或脚本所在目录没有 mpv.conf
+# 时进入管道模式：先获取/更新项目，再把流程交给仓库内的 install.sh 正常模式。
+script_source="${BASH_SOURCE[0]:-}"
+script_dir=""
+if [[ -n "$script_source" ]]; then
+	script_dir="$(cd -P "$(dirname "$script_source")" 2>/dev/null && pwd -P || true)"
+fi
+
+if [[ -z "$script_source" || -z "$script_dir" || ! -f "$script_dir/mpv.conf" ]]; then
+	# a. 检查 git 命令
+	if ! command -v git >/dev/null 2>&1; then
+		echo "错误: 未找到 git 命令，请先安装 git 后重试。" >&2
+		exit 1
+	fi
+
+	# b. 项目目录与仓库地址（环境变量仅供测试覆盖）
+	repo_dir="${MPV_GLASS_REPO_DIR:-$HOME/.config/mpv-glass}"
+	repo_url="${MPV_GLASS_REPO_URL:-https://github.com/ziyht/mpv-glass.git}"
+
+	case "$repo_dir" in
+		"~") repo_dir="$HOME" ;;
+		"~/"*) repo_dir="$HOME/${repo_dir#\~/}" ;;
+	esac
+	while [[ "$repo_dir" != "/" && "$repo_dir" == */ ]]; do
+		repo_dir="${repo_dir%/}"
+	done
+	if [[ -z "$repo_dir" || "$repo_dir" == "/" ]]; then
+		echo "错误: 项目目录无效: $repo_dir" >&2
+		exit 1
+	fi
+
+	if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
+		# e. 已存在但不是 git 仓库：提示并退出，不改动它
+		repo_is_git=0
+		if [[ -d "$repo_dir" ]]; then
+			repo_toplevel="$(git -C "$repo_dir" rev-parse --show-toplevel 2>/dev/null || true)"
+			if [[ -n "$repo_toplevel" ]]; then
+				repo_phys="$(cd -P "$repo_dir" 2>/dev/null && pwd -P || true)"
+				top_phys="$(cd -P "$repo_toplevel" 2>/dev/null && pwd -P || true)"
+				if [[ -n "$repo_phys" && "$repo_phys" == "$top_phys" ]]; then
+					repo_is_git=1
+				fi
+			fi
+		fi
+		if ((repo_is_git == 0)); then
+			echo "错误: $repo_dir 已存在但不是 git 仓库，未做改动。" >&2
+			exit 1
+		fi
+		# d. 是 git 仓库：尝试快速更新；失败不中止，继续使用现有文件
+		if ! git -C "$repo_dir" pull --ff-only; then
+			echo "提示: 更新项目失败（可能有本地改动或没有网络），继续使用现有文件。"
+		fi
+	else
+		# c. 目录不存在：克隆项目
+		echo "正在获取项目: $repo_url -> $repo_dir"
+		if ! git clone "$repo_url" "$repo_dir"; then
+			echo "错误: 克隆项目失败: $repo_url" >&2
+			exit 1
+		fi
+	fi
+
+	if [[ ! -f "$repo_dir/install.sh" ]]; then
+		echo "错误: $repo_dir 中缺少 install.sh，无法完成安装。" >&2
+		exit 1
+	fi
+
+	# f. 交给仓库内 install.sh 的正常模式（目标默认仍是 ~/.config/mpv）
+	exec bash "$repo_dir/install.sh" "$@"
+fi
+
 usage() {
 	cat <<'EOF'
 用法: install.sh [选项]
 
-安装步骤:
-  1. git clone git@github.com:ziyht/mpv-glass.git ~/.config/mpv-glass
-     （SSH 不可用时改用 HTTPS: git clone https://github.com/ziyht/mpv-glass.git ~/.config/mpv-glass）
-  2. ~/.config/mpv-glass/install.sh
+安装:
+  curl -fsSL https://raw.githubusercontent.com/ziyht/mpv-glass/main/install.sh | bash
 
 把本项目链接为 mpv 的配置目录（默认 ~/.config/mpv）。
 
@@ -41,8 +107,8 @@ usage() {
 EOF
 }
 
-# 解析脚本所在目录的绝对物理路径（不依赖运行时当前目录）
-project_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# 文件模式：解析脚本所在目录的绝对物理路径（不依赖运行时当前目录）
+project_dir="$script_dir"
 
 target="$HOME/.config/mpv"
 force=0

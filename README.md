@@ -4,9 +4,9 @@ mpv 的界面配置项目，基于 uosc 修改而来，界面脚本名为 ui_gla
 
 ## 安装
 
-1. `git clone git@github.com:ziyht/mpv-glass.git ~/.config/mpv-glass` —— 把项目克隆到 `~/.config/mpv-glass`。
-   （SSH 不可用时改用 HTTPS：`git clone https://github.com/ziyht/mpv-glass.git ~/.config/mpv-glass`）
-2. `~/.config/mpv-glass/install.sh` —— 把项目链接为 mpv 的配置目录 `~/.config/mpv`。
+```bash
+curl -fsSL https://raw.githubusercontent.com/ziyht/mpv-glass/main/install.sh | bash
+```
 
 ## 验证
 
@@ -14,15 +14,8 @@ mpv 的界面配置项目，基于 uosc 修改而来，界面脚本名为 ui_gla
 
 ## 更新
 
-在 `~/.config/mpv-glass` 目录下执行 `git pull`。
+再次运行同一条命令。
 
 ## 卸载
 
 运行 `~/.config/mpv-glass/install.sh --uninstall`。
-
-## install.sh 其他选项
-
-- `--target <路径>`：指定链接目标位置（默认 `~/.config/mpv`）。
-- `--force`：目标是指向别处的软链接时，替换为指向本项目。
-- `--backup`：目标是真实目录或文件时，先改名为 `<目标>.bak.<时间戳>` 再链接。
-- `--help`：显示帮助。
