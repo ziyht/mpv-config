@@ -1,16 +1,16 @@
 --[[ 字幕 / OSD 提示字号 · 分档适配（薄壳）
-逻辑复用 ~~/lua-modules/tiered.lua —— 与 uosc 界面分档是同一个函数，不另写。
+逻辑复用 ~~/lua-modules/tiered.lua —— 与 ui_glass 界面分档是同一个函数，不另写。
 配置在 ~~/script-opts/tiered_osd.conf：
   sub_font_size_tiers   纯文本字幕（SRT 等）字号
   osd_font_size_tiers   OSD 提示文字（show-text / osd_message，如 FHDR 方案切换提示）
-档位表写法与规则同 uosc.conf 的 *_tiers：`画面物理高:该档字号(pt)`，命中取值、档间线性、最低档以下封底 0.75、最高档以上固定。
+档位表写法与规则同 ui_glass.conf 的 *_tiers：`画面物理高:该档字号(pt)`，命中取值、档间线性、最低档以下封底 0.75、最高档以上固定。
 档位值 = 字号 pt（hidpi=2 口径，物理像素 = 值 × 2）。
 键留空 = 不接管：mpv.conf / profile 里设的 sub-font-size、osd-font-size 原样生效（mpv 原规则：随画面高等比缩放）。
 ]]
 local msg = require('mp.msg')
 local opt = require('mp.options')
 
--- 显式加搜索路径，不依赖 mpv 默认 package.path（同 uosc/main.lua）
+-- 显式加搜索路径，不依赖 mpv 默认 package.path（同 ui_glass/main.lua）
 local lib_dir = mp.command_native({'expand-path', '~~/lua-modules'})
 if type(lib_dir) == 'string' then package.path = lib_dir .. '/?.lua;' .. package.path end
 local tiered = require('tiered')

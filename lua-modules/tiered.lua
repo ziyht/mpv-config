@@ -1,5 +1,5 @@
 --[[ 分档取值（纯函数，无 mpv 依赖）
-uosc（界面元素）与 scripts/tiered_osd.lua（字幕 / OSD 文字）共用这一份。
+ui_glass（界面元素）与 scripts/tiered_osd.lua（字幕 / OSD 文字）共用这一份。
 
 规格（御者 2026-12-11）：
   不同的元素有不同的设置；可按不同的等级设置不同的固定大小；等级之间自动平滑；由一个函数单独处理。
@@ -16,7 +16,7 @@ uosc（界面元素）与 scripts/tiered_osd.lua（字幕 / OSD 文字）共用�
   · spec 为空 / 无法解析 → 返回 nil，调用方回落到自己的默认规则
 ]]
 local M = {
-	FLOOR = 0.75, -- 最低档以下的缩小下限（与 uosc 窗口缩放下限一致）
+	FLOOR = 0.75, -- 最低档以下的缩小下限（与 ui_glass 窗口缩放下限一致）
 }
 
 local cache = {}

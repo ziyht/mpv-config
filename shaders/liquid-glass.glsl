@@ -3,7 +3,7 @@
 //
 // Structure follows the glass shader embedded in Demetter/ModernGlass modernz.lua
 // (LGPL-2.1): downscale -> horizontal gaussian -> vertical gaussian -> composite.
-// Loaded at runtime by uosc's lib/glass.lua (title bar and popup menus) via
+// Loaded at runtime by ui_glass's lib/glass.lua (title bar and popup menus) via
 // `change-list glsl-shaders append <file>`.
 // Up to 16 rounded rectangles (lg_0 .. lg_15) arrive through glsl-shader-opts, as fractions of the
 // OUTPUT texture (HOOKED_size): x, y = top-left corner, w, h = size,
@@ -15,7 +15,7 @@
 // lg_on = 0 skips every pass.
 // Hand-maintained since 2026-12-21 (the original gen_glass.py generator is gone). The slot
 // blocks are regular: lg_Nx,y,w,h,r,a,k + one line in lg_sdf_a per slot; keep Glass.SLOTS in
-// scripts/uosc/lib/glass.lua in sync.
+// scripts/ui_glass/lib/glass.lua in sync.
 //!PARAM lg_on
 //!TYPE DYNAMIC int
 //!MINIMUM 0

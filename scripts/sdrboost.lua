@@ -1,10 +1,10 @@
 -- sdrboost.lua (2026-10-16)
--- SDR→HDR 亮度增强：uosc 按钮开关 + 峰值步进，配合 [HDR-PQ] profile 自动分流
+-- SDR→HDR 亮度增强：ui_glass 按钮开关 + 峰值步进，配合 [HDR-PQ] profile 自动分流
 -- 状态持久化在 script-opts/sdrboost.state（enabled / peak / scheme，git 忽略，重启自动恢复）
 -- script-opts/sdrboost.conf 只作首次启动默认值，运行中不再写回
 -- （2026-11-13 分离：之前写回 conf 会弄脏 git 工作区，且整文件重写会抹掉 conf 里的手写注释）
 -- 用法：
---   uosc 按钮: cycle user-data/sdrboost/enabled（开关）
+--   ui_glass 按钮: cycle user-data/sdrboost/enabled（开关）
 --   script-message sdrboost-peak +100 / -100（步进峰值）
 --   F1/F2/F3: sdrboost-scheme-toggle 1/2/3（2026-11-13 直选+开启；重复按当前方案=直接关闭）
 -- 行为：
@@ -109,12 +109,12 @@ local function osd(msg, force)
 end
 
 local function sync_user_data()
-    -- 供 uosc 按钮/滑块读状态（值变化时 uosc 自动刷新）
+    -- 供 ui_glass 按钮/滑块读状态（值变化时 ui_glass 自动刷新）
     mp.set_property_bool('user-data/sdrboost/enabled', settings.enabled)
     mp.set_property_native('user-data/sdrboost/peak', settings.peak)
     mp.set_property_native('user-data/sdrboost/scheme', settings.scheme)
     -- 2026-10-17: 中文经 user-data 传输会被 mpv0.41 弄脏(实测写入'通'读回'"通"'带引号)
-    -- label 改在 uosc 侧由 scheme 数字映射, 不走属性通道
+    -- label 改在 ui_glass 侧由 scheme 数字映射, 不走属性通道
 end
 
 local function apply()
@@ -284,7 +284,7 @@ schedule_visual_refresh = function()
     visual_refresh_timer:resume()
 end
 
--- FHDR 滑块（uosc 元素 FhdrSpeed）直接改 user-data/sdrboost/peak → 同步应用
+-- FHDR 滑块（ui_glass 元素 FhdrSpeed）直接改 user-data/sdrboost/peak → 同步应用
 mp.observe_property('user-data/sdrboost/peak', 'native', function(_, v)
     if v == nil then return end
     local planned = math.max(100, math.min(2000, math.floor(tonumber(v) or settings.peak)))
@@ -298,7 +298,7 @@ end)
 
 ---------------- 属性监听 ----------------
 
--- uosc 的 cycle 按钮直接改 user-data/sdrboost/enabled → 同步进 settings
+-- ui_glass 的 cycle 按钮直接改 user-data/sdrboost/enabled → 同步进 settings
 mp.observe_property('user-data/sdrboost/enabled', 'bool', function(_, v)
     if v == nil or v == settings.enabled then return end
     settings.enabled = v
