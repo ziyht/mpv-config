@@ -248,6 +248,7 @@ function Menu:update(data)
 			-- Submenu
 			if item_data.items then
 				item.parent_menu = menu
+				item.parent_menu_index = i
 				item.submenu_path = itable_join(menu.submenu_path, {i})
 				menus_to_serialize[#menus_to_serialize + 1] = {item, item_data}
 			end
@@ -407,20 +408,50 @@ function Menu:update_dimensions()
 	-- 2026-12-22: 整串菜单（各级，包括挂在右边的下一级）的行上沿对齐到最高那一份的上沿。ui_glass 原来是每一份
 	-- 各自在屏幕里垂直居中，短的那份就掉到中间；三级菜单这种一长一短的，看着像放错了位置。
 	-- 带搜索框的菜单（搜索结果的排布依赖各自的 top）保持原样。算尺寸时定好，摆放（update_coordinates）和绘制都用它。
+	-- 2026-12-26 patch: 没有搜索框时，各级仍按上面的办法上沿对齐，但子菜单的纵向范围必须盖住父菜单里被选中的那一行
+	-- （见 menu_content_top）；rows_top 只记根菜单的可滚动区上沿，带搜索框的菜单保持原样。
 	self.rows_top = nil
 	if not self.has_search then
-		local top = math.huge
-		for _, m in ipairs(self.all) do if m.top < top then top = m.top end end
-		self.rows_top = top
+		self.rows_top = self.root.top
 	end
 	self:update_coordinates()
+end
+
+-- 2026-12-26 patch: 某一级菜单可滚动区的上沿（不含 anchor_dy 的整体偏移）。
+-- 根菜单 = rows_top；子菜单先取与父菜单上沿对齐，盖不住父菜单选中行时在“选中行上沿”和“选中行下沿 - 自身高度”
+-- 之间取离对齐位置最近的一点，逐级累加。这样 导航 / 工具 这类较长的子菜单照旧上沿对齐，
+-- 玻璃风格 这类很短的子菜单会往下挪到盖住选中行；子菜单始终落在父菜单的纵向范围内，再多一级也不会出屏。
+-- 带搜索框时退回原来的 rows_top / menu.top。
+function Menu:menu_content_top(menu)
+	if self.has_search or not self.rows_top then return self.rows_top or menu.top end
+	local top = self.rows_top
+	if menu == self.root or not menu.parent_menu then return top end
+	local chain = {}
+	local m = menu
+	while m and m ~= self.root do
+		table.insert(chain, 1, m)
+		m = m.parent_menu
+	end
+	local parent = self.root
+	for _, child in ipairs(chain) do
+		local index = child.parent_menu_index or parent.selected_index or 1
+		local row_top = self.scroll_step * (index - 1) - (parent.scroll_y or 0)
+		local row_bottom = row_top + self.scroll_step
+		-- 可取范围：[row_bottom - height, row_top]；为空（子菜单不足一行高）时对准选中行中间
+		local lo, hi = row_bottom - child.height, row_top
+		if lo <= hi then offset = math.max(lo, math.min(0, hi))
+		else offset = row_top + (self.scroll_step - child.height) / 2 end
+		top = top + offset
+		parent = child
+	end
+	return top
 end
 
 -- 2026-12-21 patch: 某一级菜单底板的上沿 / 下沿（不含锚点偏移）：
 -- 可滚动区（menu.top）上面可能还有一行标题（高一个条目），四周是 padding
 function Menu:plate_span(menu)
 	local title = (menu.is_root and menu.title or menu.search) and self.scroll_step or 0
-	local top = self.rows_top or menu.top
+	local top = self:menu_content_top(menu)
 	return top - title - self.padding, top + menu.height + self.padding
 end
 
@@ -429,13 +460,16 @@ end
 function Menu:chain_bounds(ax)
 	local menu, parent = self.current, self.current.parent_menu
 	local lo, hi = self:plate_span(menu)
+	-- 2026-12-26 fix: 链的最右端是当前这一级的右边缘（在把 ax 往左推之前算好）；
+	-- 原来在循环之后用左移过的 ax + 当前宽度算，多级菜单右侧放不下时不会往左平移，当前这一级会出屏
+	local right = ax + self.current.width + self.padding * 2
 	while parent do
 		ax = ax - parent.width - self.padding * 2 - self.gap
 		local plo, phi = self:plate_span(parent)
 		lo, hi = math.min(lo, plo), math.max(hi, phi)
 		parent = parent.parent_menu
 	end
-	return ax, ax + self.current.width + self.padding * 2, lo, hi
+	return ax, right, lo, hi
 end
 
 -- Updates element coordinates to match padding box of currently open (sub)menu.
@@ -464,7 +498,7 @@ function Menu:update_coordinates()
 	local a = self.anchor
 	if self.stay then
 		-- 2026-12-22: 光标移进挂着的二级菜单时，这一级留在它已经挂着的位置（见 render 里的 enter），只照旧不出屏
-		ax, dy = place(self.stay.left), self.anchor_dy -- 上下沿用原来的摆法（各层的行本来就是对齐的，不会跳）
+		ax, dy = place(self.stay.left), self.anchor_dy
 		self.stay = nil
 	elseif a then
 		local gap = self.gap * 2
@@ -485,9 +519,10 @@ function Menu:update_coordinates()
 	end
 	self.anchor_dx, self.anchor_dy = ax - centered, dy
 	ax = ax + self.offset_x
+	local content_top = self:menu_content_top(menu)
 	self:set_coordinates(
-		ax, (self.rows_top or menu.top) + dy - pad,
-		ax + menu.width + pad * 2, (self.rows_top or menu.top) + dy + menu.height + pad
+		ax, content_top + dy - pad,
+		ax + menu.width + pad * 2, content_top + dy + menu.height + pad
 	)
 end
 
@@ -1535,11 +1570,12 @@ function Menu:render()
 		if pos ~= 0 and not behind then menu_opacity = self.opacity end
 		if dims then menu_opacity = config.opacity.submenu * self.opacity end
 		-- Scrollable content area coordinates
+		local content_top = self:menu_content_top(menu)
 		local content_rect = {
 			ax = x + self.padding,
-			ay = (self.rows_top or menu.top) + self.anchor_dy,
+			ay = content_top + self.anchor_dy,
 			bx = x + self.padding + menu.width,
-			by = (self.rows_top or menu.top) + self.anchor_dy + menu.height,
+			by = content_top + self.anchor_dy + menu.height,
 			}
 		-- local ax, ay, bx, by = x + self.padding, menu.top, x + menu.width + self.padding, menu.top + menu.height
 		local draw_title = menu.is_root and menu.title or menu.search
@@ -2009,7 +2045,7 @@ function Menu:render()
 		local m, px, p = self.current, self.ax, 0
 		while m do
 			local title = (m.is_root and m.title or m.search) and self.scroll_step or 0
-			local top = (self.rows_top or m.top) + self.anchor_dy - title - self.padding
+			local top = self:menu_content_top(m) + self.anchor_dy - title - self.padding
 			if cursor.x >= px and cursor.x <= px + m.width + self.padding * 2
 				and cursor.y >= top and cursor.y <= top + title + m.height + self.padding * 2 then
 				hover_pos = p
