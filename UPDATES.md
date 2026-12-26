@@ -1,11 +1,7 @@
 # 更新记录 UPDATES
 
-> 配置变更时间线。**新条目加在最上面**,格式:日期 → 摘要 | 提交号。
-> 完整细节看 `git log`;本文件只留一行摘要。
-
-## 2026-12-26
-- 新增 `install.sh`：把本项目链接为 mpv 配置目录（默认 `~/.config/mpv`，支持 `--target` / `--force` / `--backup` / `--uninstall`；默认不改动已有的软链接或真实目录）。同日 GitHub 仓库改名为 `ziyht/mpv-glass` | c871074
-- 整理项目：界面脚本 `uosc` 改名为 `ui_glass`（`scripts/uosc/` → `scripts/ui_glass/`，`script-opts/uosc.conf` → `ui_glass.conf`，`uosc-*` 参数名、`script-binding uosc/…`、`script-message-to uosc` 等引用同步；保留 `UPDATES.md` 历史记录、上游链接和字体文件名）。移除备份文件（`scripts.bak/`、`mpv.bak.conf`、`uosc_lang.conf.bak`）和未加载的示例配置（`input_easy.conf`、`input_list.conf`、`input_scripts.conf`、`input_uosc.conf`） | 5c9adcf
+> 界面（UI）重要调整的时间线。**新条目加在最上面**,格式:日期 → 摘要 | 提交号。
+> 只记录界面的重要调整；安装、改名、文件清理等其他改动不写在这里，完整细节看 `git log`;本文件只留一行摘要。
 
 ## 2026-12-25
 - 快进快退提示：`osd-on-seek` 改为 `no` 关掉 mpv 内置的粗进度条，`input.conf` 给左右方向键（含 Shift 精确跳转）加上 `flash-timeline`，跳转时亮出界面自己的时间轴约 1 秒。窗口三按钮改用与菜单相同的底板，透明度向菜单 / 播放列表看齐 | a2c30bf
@@ -21,12 +17,6 @@
 
 ## 2026-12-13
 - 液态玻璃标题栏：新增 `shaders/liquid-glass.glsl`，在输出画面上做真实的模糊 / 折射，标题、播放位置、窗口按钮改用玻璃底板（白字加柔和黑色光晕，方形底板圆角 = 高度 × `GLASS_CORNER`，窗口按钮保持正圆）；关闭按钮悬停恢复为红底白叉。界面改为分档大小：每个界面元素一张档位表（`*_tiers`），逻辑在 `lua-modules/tiered.lua`，另加 `scripts/tiered_osd.lua` 负责字幕和 OSD 提示文字分档。FHDR 冲 / 贴 / 通三档的界面白点统一为 2000 nit | 3fba172
-
-## 2026-12-01
-- FHDR 字幕链修复：`blend-subtitles` 由 `video` 改为 `no`（blend 模式下字幕在 tone-map 后叠加，锚在 203 nit 的字幕贴在 2000 nit 画面上必然偏暗）；`sdrboost` 各方案的字幕峰值跟随自身锚点（冲 = 203 / 贴 = 530 / 通 = 2000），全局 `sub-hdr-peak=530` 只用于非 FHDR 场景。修复 `[HDR-PQ]` 段吞掉配置的问题；文本字幕字体改为霞鹜文楷 Light，与 ASS 字幕统一 | d206909
-
-## 2026-11-21
-- mpv 0.42 → 0.41 回退：brew 自动升级到 0.42 后在 macOS 上出现 EDR 回归（窗口在 XDR 屏上创建时 EDR 协商失败，FHDR 参数正常但屏幕不上 EDR；`video-reload` 和 SVP 滤镜重配会把 EDR 打回 203 nit；并出现双层 UI），固定回自编译的 0.41 | 61ce845
 
 ## 2026-11-13
 - auto_maximize 重写为 `scripts/auto_maximize.lua` 一次性判定（海涛实测反馈"时好时坏/四周黑边"定位收尾）：原 `[auto_maximize]` 条件 profile 的 cond 引用 `display-width/height`——**该属性实为当前窗口实时尺寸而非注释以为的屏幕物理分辨率**，4K 源最大化动画途中 display-height 瞬时超过视频高 → 条件翻假 → profile-restore 还原 → 窗口缩回 → 条件又真 → 死循环振荡（表现：窗口弹跳、uosc 边框在窗口态反复出现=黑边闪烁、时间线反复 obstructed=细条时有时无）。脚本改为 file-loaded 后 0.15s 与当时窗口一次性比较，超屏即 window-maximized=yes，之后不再干预——实测一次触发零振荡。mpv.conf 原 profile 注释保留存档。另 `window_border_size` 2→0 移除 uosc 窗口黑边框（海涛要求） | e2983d1
