@@ -42,6 +42,8 @@ end
 -- 动画期间只量化这些数值字段：位置/尺寸/圆角/窗口盒/横带按 0.5 像素，透明度按 1/20，布局倍率按 0.01
 local function quant_key(k)
 	if k:match('^lg_%d+a$') then return 'a' end
+	-- 压暗比例单步 0.01，动画期间不会超过目标值（文字透明度仍按 1/20）
+	if k:match('^lg_%d+d$') then return 'd' end
 	if k == 'lg_band' then return 'y' end
 	if k == 'lg_mx' or k == 'lg_mw' then return 'x' end
 	if k == 'lg_my' or k == 'lg_mh' then return 'y' end
@@ -54,6 +56,8 @@ end
 local function quantize(v, kind, W, H, vw, vh)
 	if kind == 'a' then
 		return math.floor(v * 20 + 0.5) / 20
+	elseif kind == 'd' then
+		return math.floor(v * 100 + 0.5) / 100
 	elseif kind == 'u' then
 		return math.floor(v * 100 + 0.5) / 100
 	elseif kind == 'x' then
@@ -68,7 +72,7 @@ end
 
 -- 字段文本格式与旧版保持一致：坐标/尺寸 5 位小数，透明度 2 位，倍率 3 位，k/on/pq 整数
 local function fmt_key(k, v)
-	if k:match('^lg_%d+a$') then return ('%.2f'):format(v) end
+	if k:match('^lg_%d+[ad]$') then return ('%.2f'):format(v) end
 	if k == 'lg_u' then return ('%.3f'):format(v) end
 	if k == 'lg_white' then return ('%.4f'):format(v) end
 	if k == 'lg_on' or k == 'lg_pq' or k == 'lg_style' or k == 'lg_autodim' or k == 'lg_acc_paused' or k == 'lg_acc_gen'
@@ -223,6 +227,8 @@ function Glass.flush()
 		--   （深色、不做上下渐变、多透出画面，见着色器）
 		raw[p .. 'k'] = (r[10] or (not r[8] and not r[6])) and 2 or (r[6] and 1 or 0)
 		raw[p .. 'g'] = r[8] and 1 or 0 -- 相邻底板融合候选（顶栏小底板）
+		-- 2026-12-26: 被压暗的上一级菜单（只在液态风格用着色器按比例压暗玻璃合成结果；其余底板 0）
+		raw[p .. 'd'] = math.max(0, math.min(1, r[11] or 0))
 		if r[8] then
 			-- 顶栏区：横带盖到它的底边
 			band = math.max(band, r[2] + r[4])
@@ -325,13 +331,13 @@ end
 
 -- 这块底板能不能交给着色器（槽位没满）；band = true 是标题栏那种顶部小底板（参与定横带和布局倍率），
 -- 否则是菜单这类面板（进窗口包围盒）。radius = 圆角半径（像素）
-local function register(ax, ay, bx, by, visibility, band, milky, radius, owner, panel)
+local function register(ax, ay, bx, by, visibility, band, milky, radius, owner, panel, dim)
 	local w, h = bx - ax, by - ay
 	local rects = g.rects
 	if #rects >= Glass.SLOTS then return false end
-	-- {x, y, w, h, 不透明度, 奶灰材质, 圆角像素, 顶栏区, 所属元素, 按面板材质画}
+	-- {x, y, w, h, 不透明度, 奶灰材质, 圆角像素, 顶栏区, 所属元素, 按面板材质画, 压暗比例}
 	rects[#rects + 1] = {ax, ay, w, h, math.max(0, math.min(1, visibility)), milky and true or false,
-		math.min(radius, w / 2, h / 2), band or nil, owner, panel or nil}
+		math.min(radius, w / 2, h / 2), band or nil, owner, panel or nil, dim or nil}
 	return true
 end
 
@@ -389,6 +395,14 @@ local glass_k = 0.551915024494 -- 圆的贝塞尔近似系数（同 assdraw.lua�
 -- 配置里的不透明度 → 底板浓度倍率（0.35 = 设计值）
 function Glass.fill_k(opacity)
 	return math.max(0, math.min(2.5, opacity / 0.35))
+end
+
+-- 2026-12-26: 被压暗的上一级菜单（经典风格）：在活动级底板（自身暗色填充 base = 0.08 × fill）的基础上
+-- 再压暗 relative_drop 比例所需的暗罩不透明度；progress = 压暗进度（0..1，平滑过渡用）
+function Glass.dim_veil_alpha(fill, relative_drop, progress)
+	local base = math.min(0.95, 0.08 * (fill or 1))
+	local target = 1 - (1 - base) * (1 - relative_drop)
+	return base + (target - base) * (progress or 1)
 end
 
 local function clamp01(v)
@@ -547,7 +561,7 @@ function Glass.plate(ass, ax, ay, bx, by, visibility, o)
 	local w, h = bx - ax, by - ay
 	if visibility <= 0 or w <= 0 or h <= 0 then return false end
 	local real = Glass.available() and register(ax, ay, bx, by, visibility, o.band == true, o.material == 'milky',
-		o.radius or (o.corner or 0.5) * h, o.owner, o.panel == true)
+		o.radius or (o.corner or 0.5) * h, o.owner, o.panel == true, o.dim)
 	if real and o.owner then
 		local owners = g.owners
 		if not itable_index_of(owners, o.owner) then owners[#owners + 1] = o.owner end
@@ -557,6 +571,8 @@ function Glass.plate(ass, ax, ay, bx, by, visibility, o)
 		or glass_fallback[o.material or 'dark']
 	local s, edge = o.scale or 1, o.edge or 0
 	local body = math.min(0.95, st.body.opacity * (o.fill or 1) * (o.boost or 1))
+	-- 2026-12-26: 被压暗的父级菜单直接指定暗罩不透明度（见 Menu 的 DIM_* / Glass.dim_veil_alpha）
+	if o.veil_alpha then body = math.min(0.95, o.veil_alpha) end
 	local r = math.min(o.radius or (o.corner or 0.5) * h, w / 2)
 	if not real then
 		local sh = glass_fallback.shadow

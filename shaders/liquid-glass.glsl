@@ -8,7 +8,7 @@
 // Up to 16 rounded rectangles (lg_0 .. lg_15) arrive through glsl-shader-opts, as fractions of the
 // OUTPUT texture (HOOKED_size): x, y = top-left corner, w, h = size,
 // r = corner radius (fraction of height), a = opacity (fades in and out),
-// k = material (0 = dark glass, 1 = milky glass).
+// k = material (0 = dark glass, 1 = milky glass), d = dim factor for parent menus (0 = normal).
 // Two regions are processed, everything outside them is returned untouched:
 //   lg_band      the top strip (y <= lg_band * height): the title bar's small plates
 //   lg_mx/y/w/h  one bounding box for the rest (popup menus), padded by the script
@@ -88,6 +88,9 @@
 //!PARAM lg_0k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_0d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_1x
 //!TYPE DYNAMIC float
 0.0
@@ -107,6 +110,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_1k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_1d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_2x
@@ -130,6 +136,9 @@
 //!PARAM lg_2k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_2d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_3x
 //!TYPE DYNAMIC float
 0.0
@@ -149,6 +158,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_3k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_3d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_4x
@@ -172,6 +184,9 @@
 //!PARAM lg_4k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_4d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_5x
 //!TYPE DYNAMIC float
 0.0
@@ -191,6 +206,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_5k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_5d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_6x
@@ -214,6 +232,9 @@
 //!PARAM lg_6k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_6d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_7x
 //!TYPE DYNAMIC float
 0.0
@@ -233,6 +254,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_7k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_7d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_8x
@@ -256,6 +280,9 @@
 //!PARAM lg_8k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_8d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_9x
 //!TYPE DYNAMIC float
 0.0
@@ -275,6 +302,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_9k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_9d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_10x
@@ -298,6 +328,9 @@
 //!PARAM lg_10k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_10d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_11x
 //!TYPE DYNAMIC float
 0.0
@@ -317,6 +350,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_11k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_11d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_12x
@@ -340,6 +376,9 @@
 //!PARAM lg_12k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_12d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_13x
 //!TYPE DYNAMIC float
 0.0
@@ -359,6 +398,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_13k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_13d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_14x
@@ -382,6 +424,9 @@
 //!PARAM lg_14k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_14d
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_15x
 //!TYPE DYNAMIC float
 0.0
@@ -401,6 +446,9 @@
 //!TYPE DYNAMIC float
 1.0
 //!PARAM lg_15k
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_15d
 //!TYPE DYNAMIC float
 0.0
 //!PARAM lg_0g
@@ -743,11 +791,11 @@ float lg_liq_menu(float k) {
 // 对方的「菜单标志」换成材质 kind = 2（lg_liq_menu），picture-margin 混合（本项目底板都在画面内）省略。
 struct LgSurf {
     float distance_px;
-    vec4 material;   // x = opacity during fades, y = menu weight, z = bezel width
+    vec4 material;   // x = opacity during fades, y = menu weight, z = bezel width, w = dim (parent menu)
     vec2 body_ray;   // displacement on the shallow inner face, in picture pixels
 };
 
-LgSurf lg_liq_box(vec2 p, float x, float y, float w, float h, float r, float alpha, float menu) {
+LgSurf lg_liq_box(vec2 p, float x, float y, float w, float h, float r, float alpha, float menu, float dim) {
     vec2 half_size = 0.5 * vec2(w, h) * HOOKED_size;
     float short_half = min(half_size.x, half_size.y);
     float rad = min(r * HOOKED_size.y, short_half);
@@ -758,7 +806,7 @@ LgSurf lg_liq_box(vec2 p, float x, float y, float w, float h, float r, float alp
     float gain = min(0.025, 0.18 * rad / max(max(half_size.x, half_size.y), 1.0));
     LgSurf s;
     s.distance_px = distance_px;
-    s.material = vec4(alpha, menu, bezel, 0.0);
+    s.material = vec4(alpha, menu, bezel, dim);
     s.body_ray = to_center * gain;
     return s;
 }
@@ -781,22 +829,22 @@ LgSurf lg_liq_surface(vec2 p) {
     LgSurf group; group.distance_px = 1e6; group.material = vec4(0.0); group.body_ray = vec2(0.0);
     LgSurf single = group;
     float km = 22.0 * lg_u;
-    if (lg_0w > 0.0) lg_liq_accum(lg_liq_box(p, lg_0x, lg_0y, lg_0w, lg_0h, lg_0r, lg_0a, lg_liq_menu(lg_0k)), lg_0g, km, group, single);
-    if (lg_1w > 0.0) lg_liq_accum(lg_liq_box(p, lg_1x, lg_1y, lg_1w, lg_1h, lg_1r, lg_1a, lg_liq_menu(lg_1k)), lg_1g, km, group, single);
-    if (lg_2w > 0.0) lg_liq_accum(lg_liq_box(p, lg_2x, lg_2y, lg_2w, lg_2h, lg_2r, lg_2a, lg_liq_menu(lg_2k)), lg_2g, km, group, single);
-    if (lg_3w > 0.0) lg_liq_accum(lg_liq_box(p, lg_3x, lg_3y, lg_3w, lg_3h, lg_3r, lg_3a, lg_liq_menu(lg_3k)), lg_3g, km, group, single);
-    if (lg_4w > 0.0) lg_liq_accum(lg_liq_box(p, lg_4x, lg_4y, lg_4w, lg_4h, lg_4r, lg_4a, lg_liq_menu(lg_4k)), lg_4g, km, group, single);
-    if (lg_5w > 0.0) lg_liq_accum(lg_liq_box(p, lg_5x, lg_5y, lg_5w, lg_5h, lg_5r, lg_5a, lg_liq_menu(lg_5k)), lg_5g, km, group, single);
-    if (lg_6w > 0.0) lg_liq_accum(lg_liq_box(p, lg_6x, lg_6y, lg_6w, lg_6h, lg_6r, lg_6a, lg_liq_menu(lg_6k)), lg_6g, km, group, single);
-    if (lg_7w > 0.0) lg_liq_accum(lg_liq_box(p, lg_7x, lg_7y, lg_7w, lg_7h, lg_7r, lg_7a, lg_liq_menu(lg_7k)), lg_7g, km, group, single);
-    if (lg_8w > 0.0) lg_liq_accum(lg_liq_box(p, lg_8x, lg_8y, lg_8w, lg_8h, lg_8r, lg_8a, lg_liq_menu(lg_8k)), lg_8g, km, group, single);
-    if (lg_9w > 0.0) lg_liq_accum(lg_liq_box(p, lg_9x, lg_9y, lg_9w, lg_9h, lg_9r, lg_9a, lg_liq_menu(lg_9k)), lg_9g, km, group, single);
-    if (lg_10w > 0.0) lg_liq_accum(lg_liq_box(p, lg_10x, lg_10y, lg_10w, lg_10h, lg_10r, lg_10a, lg_liq_menu(lg_10k)), lg_10g, km, group, single);
-    if (lg_11w > 0.0) lg_liq_accum(lg_liq_box(p, lg_11x, lg_11y, lg_11w, lg_11h, lg_11r, lg_11a, lg_liq_menu(lg_11k)), lg_11g, km, group, single);
-    if (lg_12w > 0.0) lg_liq_accum(lg_liq_box(p, lg_12x, lg_12y, lg_12w, lg_12h, lg_12r, lg_12a, lg_liq_menu(lg_12k)), lg_12g, km, group, single);
-    if (lg_13w > 0.0) lg_liq_accum(lg_liq_box(p, lg_13x, lg_13y, lg_13w, lg_13h, lg_13r, lg_13a, lg_liq_menu(lg_13k)), lg_13g, km, group, single);
-    if (lg_14w > 0.0) lg_liq_accum(lg_liq_box(p, lg_14x, lg_14y, lg_14w, lg_14h, lg_14r, lg_14a, lg_liq_menu(lg_14k)), lg_14g, km, group, single);
-    if (lg_15w > 0.0) lg_liq_accum(lg_liq_box(p, lg_15x, lg_15y, lg_15w, lg_15h, lg_15r, lg_15a, lg_liq_menu(lg_15k)), lg_15g, km, group, single);
+    if (lg_0w > 0.0) lg_liq_accum(lg_liq_box(p, lg_0x, lg_0y, lg_0w, lg_0h, lg_0r, lg_0a, lg_liq_menu(lg_0k), lg_0d), lg_0g, km, group, single);
+    if (lg_1w > 0.0) lg_liq_accum(lg_liq_box(p, lg_1x, lg_1y, lg_1w, lg_1h, lg_1r, lg_1a, lg_liq_menu(lg_1k), lg_1d), lg_1g, km, group, single);
+    if (lg_2w > 0.0) lg_liq_accum(lg_liq_box(p, lg_2x, lg_2y, lg_2w, lg_2h, lg_2r, lg_2a, lg_liq_menu(lg_2k), lg_2d), lg_2g, km, group, single);
+    if (lg_3w > 0.0) lg_liq_accum(lg_liq_box(p, lg_3x, lg_3y, lg_3w, lg_3h, lg_3r, lg_3a, lg_liq_menu(lg_3k), lg_3d), lg_3g, km, group, single);
+    if (lg_4w > 0.0) lg_liq_accum(lg_liq_box(p, lg_4x, lg_4y, lg_4w, lg_4h, lg_4r, lg_4a, lg_liq_menu(lg_4k), lg_4d), lg_4g, km, group, single);
+    if (lg_5w > 0.0) lg_liq_accum(lg_liq_box(p, lg_5x, lg_5y, lg_5w, lg_5h, lg_5r, lg_5a, lg_liq_menu(lg_5k), lg_5d), lg_5g, km, group, single);
+    if (lg_6w > 0.0) lg_liq_accum(lg_liq_box(p, lg_6x, lg_6y, lg_6w, lg_6h, lg_6r, lg_6a, lg_liq_menu(lg_6k), lg_6d), lg_6g, km, group, single);
+    if (lg_7w > 0.0) lg_liq_accum(lg_liq_box(p, lg_7x, lg_7y, lg_7w, lg_7h, lg_7r, lg_7a, lg_liq_menu(lg_7k), lg_7d), lg_7g, km, group, single);
+    if (lg_8w > 0.0) lg_liq_accum(lg_liq_box(p, lg_8x, lg_8y, lg_8w, lg_8h, lg_8r, lg_8a, lg_liq_menu(lg_8k), lg_8d), lg_8g, km, group, single);
+    if (lg_9w > 0.0) lg_liq_accum(lg_liq_box(p, lg_9x, lg_9y, lg_9w, lg_9h, lg_9r, lg_9a, lg_liq_menu(lg_9k), lg_9d), lg_9g, km, group, single);
+    if (lg_10w > 0.0) lg_liq_accum(lg_liq_box(p, lg_10x, lg_10y, lg_10w, lg_10h, lg_10r, lg_10a, lg_liq_menu(lg_10k), lg_10d), lg_10g, km, group, single);
+    if (lg_11w > 0.0) lg_liq_accum(lg_liq_box(p, lg_11x, lg_11y, lg_11w, lg_11h, lg_11r, lg_11a, lg_liq_menu(lg_11k), lg_11d), lg_11g, km, group, single);
+    if (lg_12w > 0.0) lg_liq_accum(lg_liq_box(p, lg_12x, lg_12y, lg_12w, lg_12h, lg_12r, lg_12a, lg_liq_menu(lg_12k), lg_12d), lg_12g, km, group, single);
+    if (lg_13w > 0.0) lg_liq_accum(lg_liq_box(p, lg_13x, lg_13y, lg_13w, lg_13h, lg_13r, lg_13a, lg_liq_menu(lg_13k), lg_13d), lg_13g, km, group, single);
+    if (lg_14w > 0.0) lg_liq_accum(lg_liq_box(p, lg_14x, lg_14y, lg_14w, lg_14h, lg_14r, lg_14a, lg_liq_menu(lg_14k), lg_14d), lg_14g, km, group, single);
+    if (lg_15w > 0.0) lg_liq_accum(lg_liq_box(p, lg_15x, lg_15y, lg_15w, lg_15h, lg_15r, lg_15a, lg_liq_menu(lg_15k), lg_15d), lg_15g, km, group, single);
     return group.distance_px < single.distance_px ? group : single;
 }
 
@@ -872,7 +920,7 @@ vec4 lg_liquid(vec4 c, vec2 p, bool pq, float wn) {
     LgSurf surface = lg_liq_surface(p);
     vec4 material = surface.material;
     float d = surface.distance_px;
-    float alpha = material.x, menu = material.y;
+    float alpha = material.x, menu = material.y, plate_dim = material.w;
     if (d > 48.0 * u)
         return c;
 
@@ -1024,6 +1072,9 @@ vec4 lg_liquid(vec4 c, vec2 p, bool pq, float wn) {
     g = min(g, vec3(1.0));
     // 自动压暗开启时：亮画面下把整块底板压在白字亮度以下
     if (lg_autodim == 1) g = min(g, vec3(mix(1.0, 0.82, dim_amt)));
+    // 2026-12-26: 被压暗的上一级菜单（lg_Nd = 压暗比例）：把玻璃合成结果（折射取景、边缘高光、斜面、
+    // Fresnel、提亮）整体按比例变暗一点，玻璃质感原样保留；其余底板 lg_Nd = 0，像素不变。
+    if (plate_dim > 0.0) g *= 1.0 - plate_dim;
     float m = clamp(0.5 - d, 0.0, 1.0) * lg_strength * alpha;
     return vec4(mix(c.rgb, pq ? lg_out(g, wn) : g, m), c.a);
 }

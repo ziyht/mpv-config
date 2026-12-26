@@ -1,6 +1,16 @@
 local Element = require('elements/Element')
 local Glass = require('lib/glass')
 
+-- 2026-12-26: 上一级菜单被压暗的程度。原来底板在原有填充上再叠一层暗色罩（当前配置约 0.32，默认 menu=1 时 0.40）、
+-- 文字/图标降到 0.4 不透明度，整体发灰发旧；改成只轻微变暗，能看出当前操作哪一级即可：
+--   · 文字/图标：降到 0.86 不透明度，仍然完整清楚；
+--   · 液态玻璃：由着色器把这一级玻璃的合成结果按比例压暗 13%（见 glass.lua o.dim / 着色器 lg_Nd），
+--     折射取景、边缘高光、斜面、Fresnel、透光都原样保留，不是在玻璃上盖一层灰面；
+--   · 经典风格：在活动级底板（fill = Glass.fill_k(opacity.menu)）的基础上再压暗 17%（叠一层轻暗罩，见 o.veil_alpha）。
+local DIM_TEXT_OPACITY = 0.86
+local DIM_LIQUID_SCALE = 0.13
+local DIM_CLASSIC_REL = 0.17
+
 ---@alias MenuAction {name: string; icon: string; label?: string; filter_hidden?: boolean;}
 
 -- Menu data structure accepted by `Menu:open(menu)`.
@@ -128,6 +138,10 @@ function Menu:init(data, callback, opts)
 	self.scroll_step = nil -- Item height + item spacing.
 	self.scroll_height = nil -- Items + spacings - container height.
 	self.opacity = 0 -- Used to fade in/out.
+	-- 2026-12-26: 各级菜单的压暗进度（0 = 正常，1 = 作为上一级被压暗；按 menu.id 记，见 update_dim）
+	self.dim_values = {}
+	self.dim_targets = {}
+	self.dim_tweens = {}
 	self.type = data.type
 	---@type MenuStack Root MenuStack.
 	self.root = nil
@@ -185,6 +199,8 @@ function Menu:init(data, callback, opts)
 end
 
 function Menu:destroy()
+	for _, kill in pairs(self.dim_tweens or {}) do kill() end
+	self.dim_tweens, self.dim_targets, self.dim_values = {}, {}, {}
 	local held = self.held
 	if held and not held.destroyed then held:tween_property('menu_hold', held.menu_hold or 0, 0) end
 	Element.destroy(self)
@@ -1546,6 +1562,28 @@ function Menu:command_or_event(command, params, event)
 	return nil
 end
 
+-- 2026-12-26: 每一级菜单的压暗进度（0 = 正常，1 = 被压暗的上一级），子菜单出现 / 收回时在
+-- options.animation_duration 内平滑过渡，不跳变（text / 暗罩都按这个进度插值）。返回当前进度。
+function Menu:update_dim(menu, target)
+	local id = menu.id or menu
+	local current = self.dim_values[id] or 0
+	if self.dim_targets[id] == target then return current end
+	self.dim_targets[id] = target
+	local kill = self.dim_tweens[id]
+	self.dim_tweens[id] = nil
+	if kill then kill() end
+	-- kill() 会把值直接落到旧目标；从打断前的位置接着走
+	self.dim_values[id] = current
+	if math.abs(current - target) < 0.001 then
+		self.dim_values[id] = target
+		return target
+	end
+	self.dim_tweens[id] = tween(current, target, function(value)
+		self.dim_values[id] = value
+	end)
+	return self.dim_values[id]
+end
+
 function Menu:render()
 	for _, menu in ipairs(self.all) do
 		if menu.fling then
@@ -1591,16 +1629,21 @@ function Menu:render()
 	local function draw_menu(menu, x, pos)
 		local is_current, is_parent, is_submenu = pos == 0, pos < 0, pos > 0
 		local is_hovered = hover_pos ~= nil and pos == hover_pos
-		local menu_opacity = (pos == 0 and 1 or config.opacity.submenu ^ math.abs(pos)) * self.opacity
 		-- 2026-12-22 patch: 明暗跟着光标所在的层级走（self.dim_level = 光标所在那一级的 pos，见 render）：
 		--   光标右边挂着的那一级（pos > 0）和光标所在的这一级是亮的；光标左边更靠外的层级退后 ——
-		--   文字压暗、玻璃底板上再叠一层着色。光标移回某一级，它和它右边的事就恢复亮。
+		--   文字稍微变淡、玻璃底板上再叠一层轻暗色。光标移回某一级，它和它右边的事就恢复亮。
 		-- 键盘操作时照 ui_glass 原样：左边层级一律压暗。原来挂在右边的下一级只有 opacity.submenu 的不透明度，
 		-- 换成玻璃底板后几乎看不见。
 		local behind = pos < 0 and (not self.mouse_nav or pos < (self.dim_level or 0))
-		local dims = glass and behind
-		if pos ~= 0 and not behind then menu_opacity = self.opacity end
-		if dims then menu_opacity = config.opacity.submenu * self.opacity end
+		-- 2026-12-26: 压暗进度平滑过渡（子菜单出现 / 收回时不跳变），见 update_dim
+		local dim = glass and self:update_dim(menu, behind and 1 or 0) or 0
+		local menu_opacity
+		if glass then
+			menu_opacity = self.opacity * (1 - (1 - DIM_TEXT_OPACITY) * dim)
+		else
+			menu_opacity = (pos == 0 and 1 or config.opacity.submenu ^ math.abs(pos)) * self.opacity
+			if pos ~= 0 and not behind then menu_opacity = self.opacity end
+		end
 		-- Scrollable content area coordinates
 		local content_top = self:menu_content_top(menu)
 		local content_rect = {
@@ -1626,9 +1669,21 @@ function Menu:render()
 		-- 2026-12-21 patch: 液态玻璃底板（每级菜单一块，一起交给着色器）
 		if glass then
 			glass_opts.owner = self
-			Glass.plate(ass, bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, dims and self.opacity or menu_opacity,
-				dims and {material = 'dark', radius = glass_opts.radius, fill = glass_opts.fill * 2, -- 只叠薄薄一层（不透明度约 0.32）：压暗，但玻璃还能看见
-					scale = glass_opts.scale, edge = glass_opts.edge, owner = self, veil = true} or glass_opts)
+			-- 底板始终按 self.opacity 交给着色器：压暗只加轻暗罩（经典）或按比例缩放合成结果（液态），
+			-- 玻璃的折射 / 高光 / 斜面 / 透光都不变
+			local plate_opts = glass_opts
+			if dim > 0 then
+				if Glass.get_style() == 'liquid' then
+					-- 只有着色器按比例压暗，不设 veil：液态真模糊底板不叠 ASS 暗色罩
+					plate_opts = {material = 'dark', radius = glass_opts.radius, fill = glass_opts.fill,
+						scale = glass_opts.scale, edge = glass_opts.edge, owner = self, dim = DIM_LIQUID_SCALE * dim}
+				else
+					plate_opts = {material = 'dark', radius = glass_opts.radius, fill = glass_opts.fill,
+						scale = glass_opts.scale, edge = glass_opts.edge, owner = self, veil = true,
+						veil_alpha = Glass.dim_veil_alpha(glass_opts.fill, DIM_CLASSIC_REL, dim)}
+				end
+			end
+			Glass.plate(ass, bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, self.opacity, plate_opts)
 		end
 		if not glass then ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
 			color = bg,
