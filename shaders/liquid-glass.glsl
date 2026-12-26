@@ -728,17 +728,18 @@ float lg_smin(float a, float b, float k) {
     return min(a, b) - h * h * k * 0.25;
 }
 
-// 对方靠 mzg_Nf 标出菜单底板；本项目的大面板统一是 kind = 2，顶栏的小底板有时也会记成 2，
-// 所以再用位置区分：顶栏小底板整块落在顶栏带（lg_band）之内，按 Clear 材质处理；带之外的是菜单（24% 着色）。
-float lg_liq_menu(float y, float h, float k) {
-    return (k > 1.5 && y + h > lg_band) ? 1.0 : 0.0;
+// 对方靠 mzg_Nf 标出菜单底板；本项目里材质 kind = 2 就是「按菜单面板的材质画」（登记时带 panel），
+// 顶栏的标题 / 窗口按钮底板和弹出菜单面板都带它，所以 liquid 风格下三者的着色、鲜艳度、斜面宽度一致。
+// （2026-12-26 之前这里还按位置区分：顶栏带之内的底板被当成另一种更透的材质。）
+float lg_liq_menu(float k) {
+    return k > 1.5 ? 1.0 : 0.0;
 }
 
 // liquid 风格的表面：距离、不透明度、菜单权重、边缘斜面宽度（bezel）、内面中心的位移。
 // lg_liq_box / lg_liq_accum / lg_liq_surface 取自 MajorVon/mpv-liquid-glass
 // (src/scripts/liquid_glass/glass/liquid-glass.glsl，LGPL-2.1) 的 mzg_box / mzg_accum / mzg_surface，
 // 改动：矩形从 4 个扩到本项目的 16 个槽位（lg_N，坐标仍是 OUTPUT 的比例），
-// 对方的「菜单标志」换成材质 kind = 2 且位于顶栏带之外（lg_liq_menu），picture-margin 混合（本项目底板都在画面内）省略。
+// 对方的「菜单标志」换成材质 kind = 2（lg_liq_menu），picture-margin 混合（本项目底板都在画面内）省略。
 struct LgSurf {
     float distance_px;
     vec4 material;   // x = opacity during fades, y = menu weight, z = bezel width
@@ -779,22 +780,22 @@ LgSurf lg_liq_surface(vec2 p) {
     LgSurf group; group.distance_px = 1e6; group.material = vec4(0.0); group.body_ray = vec2(0.0);
     LgSurf single = group;
     float km = 22.0 * lg_u;
-    if (lg_0w > 0.0) lg_liq_accum(lg_liq_box(p, lg_0x, lg_0y, lg_0w, lg_0h, lg_0r, lg_0a, lg_liq_menu(lg_0y, lg_0h, lg_0k)), lg_0g, km, group, single);
-    if (lg_1w > 0.0) lg_liq_accum(lg_liq_box(p, lg_1x, lg_1y, lg_1w, lg_1h, lg_1r, lg_1a, lg_liq_menu(lg_1y, lg_1h, lg_1k)), lg_1g, km, group, single);
-    if (lg_2w > 0.0) lg_liq_accum(lg_liq_box(p, lg_2x, lg_2y, lg_2w, lg_2h, lg_2r, lg_2a, lg_liq_menu(lg_2y, lg_2h, lg_2k)), lg_2g, km, group, single);
-    if (lg_3w > 0.0) lg_liq_accum(lg_liq_box(p, lg_3x, lg_3y, lg_3w, lg_3h, lg_3r, lg_3a, lg_liq_menu(lg_3y, lg_3h, lg_3k)), lg_3g, km, group, single);
-    if (lg_4w > 0.0) lg_liq_accum(lg_liq_box(p, lg_4x, lg_4y, lg_4w, lg_4h, lg_4r, lg_4a, lg_liq_menu(lg_4y, lg_4h, lg_4k)), lg_4g, km, group, single);
-    if (lg_5w > 0.0) lg_liq_accum(lg_liq_box(p, lg_5x, lg_5y, lg_5w, lg_5h, lg_5r, lg_5a, lg_liq_menu(lg_5y, lg_5h, lg_5k)), lg_5g, km, group, single);
-    if (lg_6w > 0.0) lg_liq_accum(lg_liq_box(p, lg_6x, lg_6y, lg_6w, lg_6h, lg_6r, lg_6a, lg_liq_menu(lg_6y, lg_6h, lg_6k)), lg_6g, km, group, single);
-    if (lg_7w > 0.0) lg_liq_accum(lg_liq_box(p, lg_7x, lg_7y, lg_7w, lg_7h, lg_7r, lg_7a, lg_liq_menu(lg_7y, lg_7h, lg_7k)), lg_7g, km, group, single);
-    if (lg_8w > 0.0) lg_liq_accum(lg_liq_box(p, lg_8x, lg_8y, lg_8w, lg_8h, lg_8r, lg_8a, lg_liq_menu(lg_8y, lg_8h, lg_8k)), lg_8g, km, group, single);
-    if (lg_9w > 0.0) lg_liq_accum(lg_liq_box(p, lg_9x, lg_9y, lg_9w, lg_9h, lg_9r, lg_9a, lg_liq_menu(lg_9y, lg_9h, lg_9k)), lg_9g, km, group, single);
-    if (lg_10w > 0.0) lg_liq_accum(lg_liq_box(p, lg_10x, lg_10y, lg_10w, lg_10h, lg_10r, lg_10a, lg_liq_menu(lg_10y, lg_10h, lg_10k)), lg_10g, km, group, single);
-    if (lg_11w > 0.0) lg_liq_accum(lg_liq_box(p, lg_11x, lg_11y, lg_11w, lg_11h, lg_11r, lg_11a, lg_liq_menu(lg_11y, lg_11h, lg_11k)), lg_11g, km, group, single);
-    if (lg_12w > 0.0) lg_liq_accum(lg_liq_box(p, lg_12x, lg_12y, lg_12w, lg_12h, lg_12r, lg_12a, lg_liq_menu(lg_12y, lg_12h, lg_12k)), lg_12g, km, group, single);
-    if (lg_13w > 0.0) lg_liq_accum(lg_liq_box(p, lg_13x, lg_13y, lg_13w, lg_13h, lg_13r, lg_13a, lg_liq_menu(lg_13y, lg_13h, lg_13k)), lg_13g, km, group, single);
-    if (lg_14w > 0.0) lg_liq_accum(lg_liq_box(p, lg_14x, lg_14y, lg_14w, lg_14h, lg_14r, lg_14a, lg_liq_menu(lg_14y, lg_14h, lg_14k)), lg_14g, km, group, single);
-    if (lg_15w > 0.0) lg_liq_accum(lg_liq_box(p, lg_15x, lg_15y, lg_15w, lg_15h, lg_15r, lg_15a, lg_liq_menu(lg_15y, lg_15h, lg_15k)), lg_15g, km, group, single);
+    if (lg_0w > 0.0) lg_liq_accum(lg_liq_box(p, lg_0x, lg_0y, lg_0w, lg_0h, lg_0r, lg_0a, lg_liq_menu(lg_0k)), lg_0g, km, group, single);
+    if (lg_1w > 0.0) lg_liq_accum(lg_liq_box(p, lg_1x, lg_1y, lg_1w, lg_1h, lg_1r, lg_1a, lg_liq_menu(lg_1k)), lg_1g, km, group, single);
+    if (lg_2w > 0.0) lg_liq_accum(lg_liq_box(p, lg_2x, lg_2y, lg_2w, lg_2h, lg_2r, lg_2a, lg_liq_menu(lg_2k)), lg_2g, km, group, single);
+    if (lg_3w > 0.0) lg_liq_accum(lg_liq_box(p, lg_3x, lg_3y, lg_3w, lg_3h, lg_3r, lg_3a, lg_liq_menu(lg_3k)), lg_3g, km, group, single);
+    if (lg_4w > 0.0) lg_liq_accum(lg_liq_box(p, lg_4x, lg_4y, lg_4w, lg_4h, lg_4r, lg_4a, lg_liq_menu(lg_4k)), lg_4g, km, group, single);
+    if (lg_5w > 0.0) lg_liq_accum(lg_liq_box(p, lg_5x, lg_5y, lg_5w, lg_5h, lg_5r, lg_5a, lg_liq_menu(lg_5k)), lg_5g, km, group, single);
+    if (lg_6w > 0.0) lg_liq_accum(lg_liq_box(p, lg_6x, lg_6y, lg_6w, lg_6h, lg_6r, lg_6a, lg_liq_menu(lg_6k)), lg_6g, km, group, single);
+    if (lg_7w > 0.0) lg_liq_accum(lg_liq_box(p, lg_7x, lg_7y, lg_7w, lg_7h, lg_7r, lg_7a, lg_liq_menu(lg_7k)), lg_7g, km, group, single);
+    if (lg_8w > 0.0) lg_liq_accum(lg_liq_box(p, lg_8x, lg_8y, lg_8w, lg_8h, lg_8r, lg_8a, lg_liq_menu(lg_8k)), lg_8g, km, group, single);
+    if (lg_9w > 0.0) lg_liq_accum(lg_liq_box(p, lg_9x, lg_9y, lg_9w, lg_9h, lg_9r, lg_9a, lg_liq_menu(lg_9k)), lg_9g, km, group, single);
+    if (lg_10w > 0.0) lg_liq_accum(lg_liq_box(p, lg_10x, lg_10y, lg_10w, lg_10h, lg_10r, lg_10a, lg_liq_menu(lg_10k)), lg_10g, km, group, single);
+    if (lg_11w > 0.0) lg_liq_accum(lg_liq_box(p, lg_11x, lg_11y, lg_11w, lg_11h, lg_11r, lg_11a, lg_liq_menu(lg_11k)), lg_11g, km, group, single);
+    if (lg_12w > 0.0) lg_liq_accum(lg_liq_box(p, lg_12x, lg_12y, lg_12w, lg_12h, lg_12r, lg_12a, lg_liq_menu(lg_12k)), lg_12g, km, group, single);
+    if (lg_13w > 0.0) lg_liq_accum(lg_liq_box(p, lg_13x, lg_13y, lg_13w, lg_13h, lg_13r, lg_13a, lg_liq_menu(lg_13k)), lg_13g, km, group, single);
+    if (lg_14w > 0.0) lg_liq_accum(lg_liq_box(p, lg_14x, lg_14y, lg_14w, lg_14h, lg_14r, lg_14a, lg_liq_menu(lg_14k)), lg_14g, km, group, single);
+    if (lg_15w > 0.0) lg_liq_accum(lg_liq_box(p, lg_15x, lg_15y, lg_15w, lg_15h, lg_15r, lg_15a, lg_liq_menu(lg_15k)), lg_15g, km, group, single);
     return group.distance_px < single.distance_px ? group : single;
 }
 

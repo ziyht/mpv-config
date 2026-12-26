@@ -239,7 +239,10 @@ end
 -- 标题 / 副标题 / 章节 / 「2/2」胶囊：烟色玻璃，白字加柔和的黑色光晕。
 -- 2026-12-21 patch: 底板的画法、给着色器登记矩形、整帧提交都抽到了 lib/glass.lua（弹出菜单共用同一套），
 -- 标题栏只决定在哪画；着色器在所有元素画完后由 lib/utils.lua 的 render 统一提交。
-local GLASS_CORNER = Glass.CORNER -- 方形底板的圆角（= 底板高度 × 该比例；0.5 = 胶囊）
+-- 2026-12-26: 标题栏的文字底板（标题、播放位置、章节、时间）与弹出菜单面板同材质：登记时带 panel，着色器里按面板
+-- 材质画；圆角也用菜单的算法（10 × 标题栏倍率 px，见 elements/Menu.lua 的 glass_opts）。以前是方块底板专用材质
+-- （上下渐变）加「底板高度 × 0.28」的圆角，与菜单面板不是同一种外观。
+local GLASS_RADIUS = 10 -- 圆角半径：px × 标题栏倍率
 
 function TopBar:render()
 	local visibility = self:get_visibility()
@@ -372,7 +375,7 @@ function TopBar:render()
 				end
 			elseif config.opacity.playlist_position > 0 then
 				Glass.plate(ass, rect.ax, rect.ay, rect.bx, rect.by, visibility, {
-					material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.playlist_position), corner = GLASS_CORNER,
+					material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.playlist_position), radius = round(GLASS_RADIUS * tb_scale), panel = true,
 					edge = glass_edge, boost = is_hover and 1.35 or 1,
 				})
 			end
@@ -417,7 +420,7 @@ function TopBar:render()
 
 				if config.opacity.title > 0 then
 					Glass.plate(ass, title_rect.ax, title_rect.ay, title_rect.bx, title_rect.by, visibility, {
-						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), corner = GLASS_CORNER, edge = glass_edge,
+						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), radius = round(GLASS_RADIUS * tb_scale), panel = true, edge = glass_edge,
 					})
 				end
 				local align = left_aligned and rect_ideal_width == rect_width and 6 or 4
@@ -444,7 +447,7 @@ function TopBar:render()
 				opts.clip = string.format('\\clip(%d, %d, %d, %d)', title_ax, title_ay, bx, by)
 				if config.opacity.title > 0 then
 					Glass.plate(ass, ax, title_ay, bx, by, visibility, {
-						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), corner = GLASS_CORNER, edge = glass_edge,
+						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), radius = round(GLASS_RADIUS * tb_scale), panel = true, edge = glass_edge,
 					})
 				end
 				local align = left_aligned and rect_ideal_width == rect_width and 6 or 4
@@ -489,7 +492,7 @@ function TopBar:render()
 				opts.clip = string.format('\\clip(%d, %d, %d, %d)', title_ax, title_ay, rect.bx, rect.by)
 				if config.opacity.title > 0 then
 					Glass.plate(ass, rect.ax, rect.ay, rect.bx, rect.by, visibility, {
-						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), corner = GLASS_CORNER, edge = glass_edge,
+						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), radius = round(GLASS_RADIUS * tb_scale), panel = true, edge = glass_edge,
 					})
 				end
 				local align = left_aligned and rect_ideal_width == rect_width and 6 or 4
@@ -503,7 +506,7 @@ function TopBar:render()
 				opts.clip = nil
 				if config.opacity.title > 0 then
 					Glass.plate(ass, time_ax, rect.ay, time_bx, rect.by, visibility, {
-						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), corner = GLASS_CORNER, edge = glass_edge,
+						material = 'dark', band = true, owner = self, scale = glass_s, fill = Glass.fill_k(config.opacity.title), radius = round(GLASS_RADIUS * tb_scale), panel = true, edge = glass_edge,
 					})
 				end
 				ass:txt(time_ax + padding_half, rect.ay + self.chapter_size / 2, 4, remaining_human, opts)
