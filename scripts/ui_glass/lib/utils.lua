@@ -99,12 +99,16 @@ function tween(from, to, setter, duration_or_callback, callback)
 	local cutoff = distance * 0.01
 	local target_ticks = (math.max(duration, 1) / (state.render_delay * 1000))
 	local decay = 1 - ((cutoff / distance) ^ (1 / target_ticks))
+	-- 2026-12-26 patch: 通知 lib/glass 动画开始/结束（动画中着色器参数按小步长取整，结束后提交精确值）
+	local Glass = require('lib/glass')
+	Glass.anim_begin()
 
 	local function finish()
 		if not done then
 			setter(get_to())
 			done = true
 			timeout:kill()
+			Glass.anim_end()
 			if callback then callback() end
 			request_render()
 		end

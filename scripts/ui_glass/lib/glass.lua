@@ -17,10 +17,92 @@ local Glass = {}
 Glass.SLOTS = 16 -- 着色器里的槽位数（lg_0 … lg_15，改它要同步改 shaders/liquid-glass.glsl）
 Glass.CORNER = 0.28 -- 方形底板的圆角（= 底板高度 × 该比例；0.5 = 胶囊）
 
-local g = {state = 'off', on = false, sig = nil, rects = {}, owners = {}, u = nil, sent_slots = 0}
+local g = {
+	state = 'off', on = false, sig = nil, rects = {}, owners = {}, u = nil, sent_slots = 0,
+	-- 2026-12-26 减少着色器重载：只提交有可见变化的参数；连续动画按小步长取整，停稳后再提交精确值
+	anim_count = 0, -- 正在运行的 tween 数量（lib/utils.lua 的 tween 登记），>0 表示动画中
+	prev_raw = nil, -- 上一帧的精确数值（用于识别哪些字段真的在变）
+	qvals = nil, -- 上一帧取整后的字段文本（未变化的字段沿用它，避免整帧取整）
+	exact_kv = nil, -- 最近一帧的精确参数文本，停稳时补交
+	exact_sig = nil,
+	exact_slots = 0,
+	pending = false, -- 精确值还没提交（当前提交的是取整值）
+	last_exact_time = nil,
+}
+local settle_timer = nil
 
 local function send(list, action, value)
 	mp.command_native_async(value and {'change-list', list, action, value} or {'change-list', list, action}, function() end)
+end
+
+-- 动画期间只量化这些数值字段：位置/尺寸/圆角/窗口盒/横带按 0.5 像素，透明度按 1/20，布局倍率按 0.01
+local function quant_key(k)
+	if k:match('^lg_%d+a$') then return 'a' end
+	if k == 'lg_band' then return 'y' end
+	if k == 'lg_mx' or k == 'lg_mw' then return 'x' end
+	if k == 'lg_my' or k == 'lg_mh' then return 'y' end
+	if k == 'lg_u' then return 'u' end
+	local f = k:match('^lg_%d+([xywhr])$')
+	if f then return f end
+	return nil
+end
+
+local function quantize(v, kind, W, H, vw, vh)
+	if kind == 'a' then
+		return math.floor(v * 20 + 0.5) / 20
+	elseif kind == 'u' then
+		return math.floor(v * 100 + 0.5) / 100
+	elseif kind == 'x' then
+		local step = 0.5 / math.max(W * vw, 1e-6)
+		return math.floor(v / step + 0.5) * step
+	elseif kind == 'y' then
+		local step = 0.5 / math.max(H * vh, 1e-6)
+		return math.floor(v / step + 0.5) * step
+	end
+	return v
+end
+
+-- 字段文本格式与旧版保持一致：坐标/尺寸 5 位小数，透明度 2 位，倍率 3 位，k/on/pq 整数
+local function fmt_key(k, v)
+	if k:match('^lg_%d+a$') then return ('%.2f'):format(v) end
+	if k == 'lg_u' then return ('%.3f'):format(v) end
+	if k == 'lg_white' then return ('%.4f'):format(v) end
+	if k == 'lg_on' or k == 'lg_pq' or k:match('^lg_%d+k$') then return tostring(v) end
+	return ('%.5f'):format(v)
+end
+
+local function serialize(kv)
+	local parts = {}
+	for k, v in pairs(kv) do parts[#parts + 1] = k .. '=' .. v end
+	table.sort(parts)
+	return table.concat(parts, ',')
+end
+
+local function cancel_settle()
+	if settle_timer then settle_timer:kill() settle_timer = nil end
+end
+
+local function flush_exact()
+	settle_timer = nil
+	local kv, sig = g.exact_kv, g.exact_sig
+	if not kv or not sig or sig == g.sig then return end
+	g.sig, g.on, g.pending, g.sent_slots = sig, true, false, g.exact_slots
+	send('glsl-shader-opts', 'add', sig)
+end
+
+local function schedule_settle()
+	cancel_settle()
+	settle_timer = mp.add_timeout(0.12, flush_exact)
+end
+
+function Glass.anim_begin()
+	g.anim_count = (g.anim_count or 0) + 1
+end
+
+function Glass.anim_end()
+	g.anim_count = math.max(0, (g.anim_count or 0) - 1)
+	-- 动画收尾那一帧按静态处理，直接提交精确值
+	g.last_exact_time = nil
 end
 
 local function fmt(v) return ('%.5f'):format(v) end
@@ -74,7 +156,16 @@ function Glass.flush()
 	end
 	g.rects, g.owners, g.last_owners, g.last_owner_a = {}, {}, owners, owner_a
 	if g.state ~= 'loaded' or display.width <= 0 then return end
+	-- 完全不可见的矩形不提交（plates 正常不会登记它们，这里再兜底一次）
+	local vis = {}
+	for i = 1, #rects do
+		local r = rects[i]
+		if (r[5] or 0) > 0 and r[3] > 0 and r[4] > 0 then vis[#vis + 1] = r end
+	end
+	rects = vis
 	if #rects == 0 then
+		cancel_settle()
+		g.prev_raw, g.qvals, g.exact_kv, g.exact_sig, g.pending = nil, nil, nil, nil, false
 		if g.on then
 			g.on, g.sig = false, nil
 			send('glsl-shader-opts', 'add', 'lg_on=0')
@@ -95,16 +186,16 @@ function Glass.flush()
 	-- 画布坐标 → 画面坐标 ÷ 画面宽高
 	local function fx(x) return (x / W - vx) / vw end
 	local function fy(y) return (y / H - vy) / vh end
-	local kv, band, box, hmax = {}, 0, nil, 0
+	local raw, band, box, hmax = {}, 0, nil, 0
 	for i = 1, #rects do
 		local r, p = rects[i], 'lg_' .. (i - 1)
-		kv[p .. 'x'], kv[p .. 'y'] = fmt(fx(r[1])), fmt(fy(r[2]))
-		kv[p .. 'w'], kv[p .. 'h'] = fmt((fx(r[1] + r[3]) - fx(r[1]))), fmt(fy(r[2] + r[4]) - fy(r[2]))
-		kv[p .. 'r'] = fmt(r[7] / H / vh)
-		kv[p .. 'a'] = ('%.2f'):format(r[5])
+		raw[p .. 'x'], raw[p .. 'y'] = fx(r[1]), fy(r[2])
+		raw[p .. 'w'], raw[p .. 'h'] = fx(r[1] + r[3]) - fx(r[1]), fy(r[2] + r[4]) - fy(r[2])
+		raw[p .. 'r'] = r[7] / H / vh
+		raw[p .. 'a'] = math.max(0, math.min(1, r[5]))
 		-- k：0 / 1 = 顶栏小底板（深色 / 奶灰），2 = 菜单这类整块面板 / 指定按面板材质画的小底板
 		--   （深色、不做上下渐变、多透出画面，见着色器）
-		kv[p .. 'k'] = (r[10] or (not r[8] and not r[6])) and '2' or (r[6] and '1' or '0')
+		raw[p .. 'k'] = (r[10] or (not r[8] and not r[6])) and 2 or (r[6] and 1 or 0)
 		if r[8] then
 			-- 顶栏区：横带盖到它的底边
 			band = math.max(band, r[2] + r[4])
@@ -118,38 +209,80 @@ function Glass.flush()
 	end
 	local u = layout_u(hmax)
 	-- 上次用到、这次空出来的槽位清零（其余槽位是着色器里的默认值 0）
-	for i = #rects + 1, g.sent_slots do kv['lg_' .. (i - 1) .. 'w'] = '0' end
-	g.sent_slots = #rects
+	for i = #rects + 1, g.sent_slots do raw['lg_' .. (i - 1) .. 'w'] = 0 end
 	if box then
 		-- 外扩 64 × 倍率像素：投影 + 亮边的作用范围（着色器里 d > 48u 就不管了，投影再多一点）
 		local pad = 64 * u
 		local x1, y1, x2, y2 = math.max(0, box[1] - pad), math.max(0, box[2] - pad), math.min(W, box[3] + pad), math.min(H, box[4] + pad)
-		kv['lg_mx'], kv['lg_my'] = fmt(fx(x1)), fmt(fy(y1))
-		kv['lg_mw'] = fmt(math.max(0, fx(x2) - fx(x1)))
-		kv['lg_mh'] = fmt(math.max(0, fy(y2) - fy(y1)))
+		raw['lg_mx'], raw['lg_my'] = fx(x1), fy(y1)
+		raw['lg_mw'] = math.max(0, fx(x2) - fx(x1))
+		raw['lg_mh'] = math.max(0, fy(y2) - fy(y1))
 	else
-		kv['lg_mw'] = '0'
+		raw['lg_mw'] = 0
 	end
-	kv['lg_on'] = '1'
-	kv['lg_u'] = ('%.3f'):format(u)
-	kv['lg_band'] = fmt(math.max(0, (math.min(1, (band + 64) / H) - vy) / vh))
+	raw['lg_on'] = 1
+	raw['lg_u'] = u
+	raw['lg_band'] = math.max(0, (math.min(1, (band + 64) / H) - vy) / vh)
 	if mp.get_property('video-target-params/gamma') == 'pq' then
 		-- 输出是 PQ（target-colorspace-hint 下 SDR 片也是）。着色器里的「白」锚定在 OSD 白位（= 白字的亮度：
 		--   sub-hdr-peak，没设则是 hdr-reference-white），而不是画面的白位。
 		--   FHDR（sdrboost，inverse-tone-mapping）会把 SDR 画面白拉到 target-peak：画面白 ≠ 字白。若跟着画面白位走，
 		--   玻璃在亮画面上只按比例压暗，底板仍比白字亮得多（2026-12-13 实测：lg_white=2000 nit 时标题胶囊发白、白字读不出）。
-		kv['lg_pq'] = '1'
-		kv['lg_white'] = ('%.4f'):format(pq_code(osd_white()))
+		raw['lg_pq'] = 1
+		raw['lg_white'] = pq_code(osd_white())
 	end
-	local parts = {}
-	for k, v in pairs(kv) do parts[#parts + 1] = k .. '=' .. v end
-	table.sort(parts)
-	local sig = table.concat(parts, ',')
-	-- 没变就不发：改一次着色器参数渲染器会重来一遍
-	if sig == g.sig then return end
-	g.sig = sig
-	g.on = true
-	send('glsl-shader-opts', 'add', sig)
+	local exact_kv = {}
+	for k, v in pairs(raw) do exact_kv[k] = fmt_key(k, v) end
+	local exact_sig = serialize(exact_kv)
+	local now = mp.get_time()
+	if exact_sig == g.exact_sig then
+		-- 参数没变：静态帧绝不重复提交；若动画已停、上次只提交了取整值，趁这一帧补上精确值
+		local still_anim = (g.anim_count or 0) > 0
+			or (g.last_exact_time ~= nil and now - g.last_exact_time < 0.05)
+		if not still_anim and g.pending and g.exact_kv and g.exact_sig ~= g.sig then
+			cancel_settle()
+			flush_exact()
+		end
+		return
+	end
+	local prev_raw, prev_qvals = g.prev_raw, g.qvals
+	local prev_time = g.last_exact_time
+	g.exact_kv, g.exact_sig, g.exact_slots = exact_kv, exact_sig, #rects
+	g.prev_raw, g.last_exact_time = raw, now
+	local animating = (g.anim_count or 0) > 0
+		or (prev_raw ~= nil and prev_time ~= nil and now - prev_time < 0.05)
+	if animating then
+		-- 动画期间：只把这一帧真的变了的数值字段取整，未变化的字段沿用上一帧的文本（保持静态坐标精确）
+		local qvals = {}
+		for k, v in pairs(raw) do
+			local kind = quant_key(k)
+			if prev_raw and prev_raw[k] == v then
+				qvals[k] = prev_qvals and prev_qvals[k] or fmt_key(k, v)
+			elseif kind and prev_raw and prev_raw[k] ~= nil then
+				qvals[k] = fmt_key(k, quantize(v, kind, W, H, vw, vh))
+			else
+				qvals[k] = fmt_key(k, v)
+			end
+		end
+		g.qvals = qvals
+		local qsig = serialize(qvals)
+		if qsig ~= g.sig then
+			g.sig, g.on = qsig, true
+			g.sent_slots = #rects
+			send('glsl-shader-opts', 'add', qsig)
+		end
+		g.pending = exact_sig ~= g.sig
+		if g.pending then schedule_settle() else cancel_settle() end
+	else
+		-- 非动画（或 tween 收尾帧）：直接提交精确值；静态时不会重复走到这里
+		cancel_settle()
+		g.qvals, g.pending = nil, false
+		if exact_sig ~= g.sig then
+			g.sig, g.on = exact_sig, true
+			g.sent_slots = #rects
+			send('glsl-shader-opts', 'add', exact_sig)
+		end
+	end
 end
 
 -- 着色器现在能不能用（gpu-next、已装好、画面不带旋转）
