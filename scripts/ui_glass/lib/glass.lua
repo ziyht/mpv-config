@@ -28,6 +28,10 @@ local g = {
 	exact_slots = 0,
 	pending = false, -- 精确值还没提交（当前提交的是取整值）
 	last_exact_time = nil,
+	-- 2026-12-26: 玻璃风格 / 自动压暗（右键菜单可切，持久化在 main.lua）
+	style = 'classic', -- 'classic' | 'liquid'
+	auto_dim = 'auto', -- 'auto' | 'yes' | 'no'
+	acc_gen = 1, -- 自动压暗时间平滑的重置代号（切换风格/开关时 +1）
 }
 local settle_timer = nil
 
@@ -67,7 +71,8 @@ local function fmt_key(k, v)
 	if k:match('^lg_%d+a$') then return ('%.2f'):format(v) end
 	if k == 'lg_u' then return ('%.3f'):format(v) end
 	if k == 'lg_white' then return ('%.4f'):format(v) end
-	if k == 'lg_on' or k == 'lg_pq' or k:match('^lg_%d+k$') then return tostring(v) end
+	if k == 'lg_on' or k == 'lg_pq' or k == 'lg_style' or k == 'lg_autodim' or k == 'lg_acc_paused' or k == 'lg_acc_gen'
+		or k:match('^lg_%d+[kg]$') then return tostring(v) end
 	return ('%.5f'):format(v)
 end
 
@@ -104,6 +109,24 @@ function Glass.anim_end()
 	-- 动画收尾那一帧按静态处理，直接提交精确值
 	g.last_exact_time = nil
 end
+
+local function effective_auto_dim(style, auto_dim)
+	return auto_dim == 'yes' or (auto_dim == 'auto' and style == 'liquid')
+end
+
+-- 设置玻璃风格 / 自动压暗（main.lua 启动读取配置和 state 后调用；菜单切换时再次调用）
+function Glass.configure(style, auto_dim)
+	local new_style = style == 'liquid' and 'liquid' or 'classic'
+	local new_auto = (auto_dim == 'yes' or auto_dim == 'no') and auto_dim or 'auto'
+	if new_style ~= g.style or effective_auto_dim(new_style, new_auto) ~= effective_auto_dim(g.style, g.auto_dim) then
+		-- 重置自动压暗的时间平滑缓冲（新风格第一帧直接取目标亮度）
+		g.acc_gen = (g.acc_gen % 65000) + 1
+	end
+	g.style, g.auto_dim = new_style, new_auto
+end
+
+function Glass.get_style() return g.style end
+function Glass.get_auto_dim() return g.auto_dim end
 
 local function fmt(v) return ('%.5f'):format(v) end
 
@@ -160,7 +183,8 @@ function Glass.flush()
 	local vis = {}
 	for i = 1, #rects do
 		local r = rects[i]
-		if (r[5] or 0) > 0 and r[3] > 0 and r[4] > 0 then vis[#vis + 1] = r end
+		-- 不透明度按 %.2f 提交；< 0.005 会写成 0.00（完全透明），同样视为不可见
+		if (r[5] or 0) >= 0.005 and r[3] > 0 and r[4] > 0 then vis[#vis + 1] = r end
 	end
 	rects = vis
 	if #rects == 0 then
@@ -196,6 +220,7 @@ function Glass.flush()
 		-- k：0 / 1 = 顶栏小底板（深色 / 奶灰），2 = 菜单这类整块面板 / 指定按面板材质画的小底板
 		--   （深色、不做上下渐变、多透出画面，见着色器）
 		raw[p .. 'k'] = (r[10] or (not r[8] and not r[6])) and 2 or (r[6] and 1 or 0)
+		raw[p .. 'g'] = r[8] and 1 or 0 -- 相邻底板融合候选（顶栏小底板）
 		if r[8] then
 			-- 顶栏区：横带盖到它的底边
 			band = math.max(band, r[2] + r[4])
@@ -223,6 +248,11 @@ function Glass.flush()
 	raw['lg_on'] = 1
 	raw['lg_u'] = u
 	raw['lg_band'] = math.max(0, (math.min(1, (band + 64) / H) - vy) / vh)
+	-- 2026-12-26: 风格 / 自动压暗 / 时间平滑参数
+	raw['lg_style'] = g.style == 'liquid' and 1 or 0
+	raw['lg_autodim'] = effective_auto_dim(g.style, g.auto_dim) and 1 or 0
+	raw['lg_acc_paused'] = mp.get_property_bool('pause', false) and 1 or 0
+	raw['lg_acc_gen'] = g.acc_gen
 	if mp.get_property('video-target-params/gamma') == 'pq' then
 		-- 输出是 PQ（target-colorspace-hint 下 SDR 片也是）。着色器里的「白」锚定在 OSD 白位（= 白字的亮度：
 		--   sub-hdr-peak，没设则是 hdr-reference-white），而不是画面的白位。

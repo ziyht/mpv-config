@@ -16,6 +16,8 @@
 // Hand-maintained since 2026-12-21 (the original gen_glass.py generator is gone). The slot
 // blocks are regular: lg_Nx,y,w,h,r,a,k + one line in lg_sdf_a per slot; keep Glass.SLOTS in
 // scripts/ui_glass/lib/glass.lua in sync.
+// 2026-12-26: 新增 glass-style=liquid（边缘透镜折射、轻微色散、边缘/四角高光、相邻底板融合）与自动压暗底色、
+// 时间平滑。思路/数学参考 MajorVon/mpv-liquid-glass (LGPL-2.1) 的平滑最小值与自适应压暗，按本项目结构独立实现。
 //!PARAM lg_on
 //!TYPE DYNAMIC int
 //!MINIMUM 0
@@ -397,6 +399,54 @@
 //!PARAM lg_15k
 //!TYPE DYNAMIC float
 0.0
+//!PARAM lg_0g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_1g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_2g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_3g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_4g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_5g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_6g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_7g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_8g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_9g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_10g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_11g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_12g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_13g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_14g
+//!TYPE DYNAMIC float
+0.0
+//!PARAM lg_15g
+//!TYPE DYNAMIC float
+0.0
 //!PARAM lg_mx
 //!TYPE DYNAMIC float
 0.0
@@ -409,6 +459,33 @@
 //!PARAM lg_mh
 //!TYPE DYNAMIC float
 0.0
+
+//!PARAM lg_style
+//!TYPE DYNAMIC int
+//!MINIMUM 0
+//!MAXIMUM 1
+0
+//!PARAM lg_autodim
+//!TYPE DYNAMIC int
+//!MINIMUM 0
+//!MAXIMUM 1
+0
+//!PARAM lg_acc_paused
+//!TYPE DYNAMIC int
+//!MINIMUM 0
+//!MAXIMUM 1
+0
+//!PARAM lg_acc_gen
+//!TYPE DYNAMIC int
+//!MINIMUM 0
+//!MAXIMUM 65000
+1
+
+//!BUFFER LG_ACC_STATE
+//!VAR float acc_mean[2304];
+//!VAR float acc_peak[2304];
+//!VAR uint acc_gen[2304];
+//!STORAGE
 
 //!HOOK OUTPUT
 //!BIND HOOKED
@@ -472,8 +549,103 @@ vec4 hook() {
 }
 
 //!HOOK OUTPUT
+//!BIND LGC
+//!SAVE LG_ACC_F
+//!WIDTH 64
+//!HEIGHT 36
+//!WHEN lg_on
+//!DESC [liquid glass] backdrop brightness analysis
+// 2026-12-26: 自动压暗底色：从已有的模糊结果 LGC 取每个小格附近一小片采样点，算平均亮度和峰值。
+// 亮度空间与合成阶段一致（0 = 黑，1 = OSD 白位 lg_white / 参考白），PQ 输出下同样以 OSD 白位为锚点。
+float lg_acc_pq_nits(float v) {
+    float m1 = 2610.0 / 16384.0;
+    float m2 = 2523.0 / 4096.0 * 128.0;
+    float c1 = 3424.0 / 4096.0;
+    float c2 = 2413.0 / 4096.0 * 32.0;
+    float c3 = 2392.0 / 4096.0 * 32.0;
+    float n = pow(max(v, 0.0), 1.0 / m2);
+    float y = (n - c1) / max(c2 - c3 * n, 1e-9);
+    return 10000.0 * pow(max(y, 0.0), 1.0 / m1);
+}
+vec3 lg_acc_to_work(vec3 v, float wn) {
+    return pow(vec3(lg_acc_pq_nits(v.r), lg_acc_pq_nits(v.g), lg_acc_pq_nits(v.b)) / wn, vec3(1.0 / 2.4));
+}
+float lg_acc_luma(vec2 uv, float wn) {
+    vec3 raw = LGC_tex(clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+    vec3 g = lg_pq == 1 ? lg_acc_to_work(raw, wn) : raw;
+    return clamp(dot(g, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+}
+vec4 hook() {
+    if (lg_autodim == 0) return vec4(0.0);
+    float wn = max(lg_acc_pq_nits(lg_white), 1e-6);
+    vec2 o = vec2(1.0 / 64.0, 1.0 / 36.0) * 0.33;
+    vec2 uv = LGC_pos;
+    float l00 = lg_acc_luma(uv + vec2(-o.x, -o.y), wn);
+    float l01 = lg_acc_luma(uv + vec2( 0.0, -o.y), wn);
+    float l02 = lg_acc_luma(uv + vec2( o.x, -o.y), wn);
+    float l10 = lg_acc_luma(uv + vec2(-o.x,  0.0), wn);
+    float l11 = lg_acc_luma(uv, wn);
+    float l12 = lg_acc_luma(uv + vec2( o.x,  0.0), wn);
+    float l20 = lg_acc_luma(uv + vec2(-o.x,  o.y), wn);
+    float l21 = lg_acc_luma(uv + vec2( 0.0,  o.y), wn);
+    float l22 = lg_acc_luma(uv + vec2( o.x,  o.y), wn);
+    float mean_l = (l00 + l01 + l02 + l10 + l11 + l12 + l20 + l21 + l22) / 9.0;
+    float peak_l = max(max(max(l00, l01), max(l02, l10)), max(max(l11, l12), max(max(l20, l21), l22)));
+    return vec4(mean_l, peak_l, 0.0, 1.0);
+}
+
+//!HOOK OUTPUT
+//!BIND LG_ACC_F
+//!BIND LG_ACC_STATE
+//!SAVE LG_ACC_S
+//!COMPUTE 8 8 8 8
+//!WIDTH 64
+//!HEIGHT 36
+//!WHEN lg_on
+//!DESC [liquid glass] backdrop brightness temporal smooth
+// 2026-12-26: 3x3 空间平滑 + 逐格时间平滑（亮变快、暗变慢），避免画面变化时底板亮度闪烁。
+void hook() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= 64 || pos.y >= 36) return;
+    uint idx = uint(pos.y) * 64u + uint(pos.x);
+    if (lg_autodim == 0) {
+        imageStore(out_image, pos, vec4(0.0));
+        return;
+    }
+    vec2 inv = vec2(1.0 / 64.0, 1.0 / 36.0);
+    vec2 uv = (vec2(pos) + 0.5) * inv;
+    float sum_m = 0.0;
+    float local_peak = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec4 t = LG_ACC_F_tex(clamp(uv + vec2(float(x), float(y)) * inv, vec2(0.0), vec2(1.0)));
+            sum_m += t.r;
+            local_peak = max(local_peak, t.g);
+        }
+    }
+    float target_m = sum_m / 9.0;
+    float target_p = mix(LG_ACC_F_tex(uv).g, local_peak, 0.55);
+    float atk = lg_acc_paused == 1 ? 1.0 : 0.154;
+    float rel = lg_acc_paused == 1 ? 1.0 : 0.047;
+    float out_m = target_m;
+    float out_p = target_p;
+    if (acc_gen[idx] != uint(lg_acc_gen)) {
+        acc_gen[idx] = uint(lg_acc_gen);
+    } else {
+        float dm = target_m - acc_mean[idx];
+        out_m = abs(dm) < 0.006 ? acc_mean[idx] : acc_mean[idx] + dm * (dm > 0.0 ? atk : rel);
+        float dp = target_p - acc_peak[idx];
+        out_p = abs(dp) < 0.006 ? acc_peak[idx] : acc_peak[idx] + dp * (dp > 0.0 ? atk : rel);
+    }
+    acc_mean[idx] = out_m;
+    acc_peak[idx] = out_p;
+    imageStore(out_image, pos, vec4(out_m, out_p, 0.0, 1.0));
+}
+
+//!HOOK OUTPUT
 //!BIND HOOKED
 //!BIND LGC
+//!BIND LG_ACC_S
 //!WHEN lg_on
 //!DESC [liquid glass] composite
 
@@ -516,6 +688,74 @@ float lg_sdf_a(vec2 p, out float a, out float kind, out float rad, out float cy)
 float lg_sdf(vec2 p) {
     float a, kind, rad, cy;
     return lg_sdf_a(p, a, kind, rad, cy);
+}
+
+// 2026-12-26: 相邻玻璃块融合（仅 liquid 风格调用；classic 仍走上面的 lg_sdf_a）。
+// 思路参考 MajorVon/mpv-liquid-glass (LGPL-2.1)：对声明可融合（lg_Ng=1）的顶栏底板做多项式平滑最小值，
+// 距离靠近的圆角矩形会像液体一样连成一体；属性按邻近程度平滑混合。
+float lg_smin(float a, float b, float k) {
+    if (k <= 1e-4) return min(a, b);
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+void lg_accum_liq(vec2 p, float x, float y, float w, float h, float r, float a, float kind, float merge, float km,
+    inout float gd, inout float ga, inout float gk, inout float gr, inout float gcy,
+    inout float sd, inout float sa, inout float sk, inout float sr, inout float scy) {
+    if (w <= 0.0) return;
+    float d = lg_box(p, x, y, w, h, r);
+    float rad = 0.5 * h * HOOKED_size.y;
+    float cy = (y + 0.5 * h) * HOOKED_size.y;
+    if (merge > 0.5) {
+        if (gd > 1e5) {
+            gd = d; ga = a; gk = kind; gr = rad; gcy = cy;
+        } else {
+            float wgt = clamp(0.5 + 0.5 * (d - gd) / max(km, 1e-4), 0.0, 1.0);
+            ga = mix(a, ga, wgt);
+            gk = mix(kind, gk, wgt);
+            gr = mix(rad, gr, wgt);
+            gcy = mix(cy, gcy, wgt);
+            gd = lg_smin(gd, d, km);
+        }
+    } else if (d < sd) {
+        sd = d; sa = a; sk = kind; sr = rad; scy = cy;
+    }
+}
+
+float lg_sdf_liq(vec2 p, out float a, out float kind, out float rad, out float cy) {
+    float gd = 1e6, ga = 1.0, gk = 0.0, gr = 1.0, gcy = 0.0;
+    float sd = 1e6, sa = 1.0, sk = 0.0, sr = 1.0, scy = 0.0;
+    float km = 22.0 * lg_u;
+    lg_accum_liq(p, lg_0x, lg_0y, lg_0w, lg_0h, lg_0r, lg_0a, lg_0k, lg_0g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_1x, lg_1y, lg_1w, lg_1h, lg_1r, lg_1a, lg_1k, lg_1g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_2x, lg_2y, lg_2w, lg_2h, lg_2r, lg_2a, lg_2k, lg_2g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_3x, lg_3y, lg_3w, lg_3h, lg_3r, lg_3a, lg_3k, lg_3g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_4x, lg_4y, lg_4w, lg_4h, lg_4r, lg_4a, lg_4k, lg_4g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_5x, lg_5y, lg_5w, lg_5h, lg_5r, lg_5a, lg_5k, lg_5g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_6x, lg_6y, lg_6w, lg_6h, lg_6r, lg_6a, lg_6k, lg_6g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_7x, lg_7y, lg_7w, lg_7h, lg_7r, lg_7a, lg_7k, lg_7g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_8x, lg_8y, lg_8w, lg_8h, lg_8r, lg_8a, lg_8k, lg_8g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_9x, lg_9y, lg_9w, lg_9h, lg_9r, lg_9a, lg_9k, lg_9g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_10x, lg_10y, lg_10w, lg_10h, lg_10r, lg_10a, lg_10k, lg_10g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_11x, lg_11y, lg_11w, lg_11h, lg_11r, lg_11a, lg_11k, lg_11g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_12x, lg_12y, lg_12w, lg_12h, lg_12r, lg_12a, lg_12k, lg_12g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_13x, lg_13y, lg_13w, lg_13h, lg_13r, lg_13a, lg_13k, lg_13g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_14x, lg_14y, lg_14w, lg_14h, lg_14r, lg_14a, lg_14k, lg_14g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    lg_accum_liq(p, lg_15x, lg_15y, lg_15w, lg_15h, lg_15r, lg_15a, lg_15k, lg_15g, km, gd, ga, gk, gr, gcy, sd, sa, sk, sr, scy);
+    if (gd < sd) {
+        a = ga; kind = gk; rad = gr; cy = gcy;
+        return gd;
+    }
+    a = sa; kind = sk; rad = sr; cy = scy;
+    return sd;
+}
+
+float lg_dist_style(vec2 p) {
+    if (lg_style == 1) {
+        float a, kind, rad, cy;
+        return lg_sdf_liq(p, a, kind, rad, cy);
+    }
+    return lg_sdf(p);
 }
 
 // PQ (ST 2084, ITU-R BT.2100 table 5) code value -> nits:
@@ -565,8 +805,11 @@ vec4 hook() {
     bool in_window = lg_mw > 0.0 && p.x >= lg_mx * HOOKED_size.x && p.x <= (lg_mx + lg_mw) * HOOKED_size.x
         && p.y >= lg_my * HOOKED_size.y && p.y <= (lg_my + lg_mh) * HOOKED_size.y;
     if (!in_strip && !in_window) return c;
+    bool liq = lg_style == 1;
     float alpha, kind, rad, cy;
-    float d = lg_sdf_a(p, alpha, kind, rad, cy);
+    float d;
+    if (liq) d = lg_sdf_liq(p, alpha, kind, rad, cy);
+    else d = lg_sdf_a(p, alpha, kind, rad, cy);
     if (d > 48.0 * u) return c;
 
     bool pq = lg_pq == 1;
@@ -576,7 +819,10 @@ vec4 hook() {
         // the shadow the glass casts: wide, soft, a little deeper over bright pictures
         if (lg_shadow > 0.0) {
             float a2, k2, r2, c2;
-            float ds = max(lg_sdf_a(p - vec2(0.0, 9.0 * u), a2, k2, r2, c2), 0.0) / (16.0 * u);
+            float ds;
+            if (liq) ds = lg_sdf_liq(p - vec2(0.0, 9.0 * u), a2, k2, r2, c2);
+            else ds = lg_sdf_a(p - vec2(0.0, 9.0 * u), a2, k2, r2, c2);
+            ds = max(ds, 0.0) / (16.0 * u);
             vec3 s = HOOKED_tex(HOOKED_pos).rgb;
             if (pq) s = lg_in(s, wn);
             float under = dot(s, luma);
@@ -588,7 +834,8 @@ vec4 hook() {
 
     // outward normal of the nearest edge
     vec2 nx = vec2(1.0, 0.0);
-    vec2 n = vec2(lg_sdf(p + nx.xy) - lg_sdf(p - nx.xy), lg_sdf(p + nx.yx) - lg_sdf(p - nx.yx));
+    vec2 n = vec2(lg_dist_style(p + nx.xy) - lg_dist_style(p - nx.xy),
+        lg_dist_style(p + nx.yx) - lg_dist_style(p - nx.yx));
     n = dot(n, n) > 1e-8 ? normalize(n) : vec2(0.0, -1.0);
 
     // a slab whose edge rounds off like a lens: near the rim it takes the picture from
@@ -597,9 +844,20 @@ vec4 hook() {
     float zone = max(min(20.0 * u, 0.5 * rad), 1.0);
     float e = clamp(1.0 + min(d, 0.0) / zone, 0.0, 1.0); // 1 at the edge, 0 inside
     float slope = e / sqrt(max(1.0 - e * e, 0.05));
-    float bend = alpha * lg_lens * 0.16 * zone * slope;
+    // 2026-12-26: liquid 风格边缘折光更强；classic 保持原来的 0.16
+    float bend = alpha * lg_lens * (liq ? 0.30 : 0.16) * zone * slope;
     vec2 q = clamp((p - n * bend) / HOOKED_size, vec2(0.0), vec2(1.0));
-    vec3 raw = LGC_tex(q).rgb;
+    vec3 raw;
+    if (liq) {
+        // 轻微色散：沿边缘法线把 R/B 各错开一点，边缘出现很淡的彩色边
+        float dsp = 1.8 * u * e * e;
+        vec2 cd = n * dsp / HOOKED_size;
+        vec2 qr = clamp(q + cd, vec2(0.0), vec2(1.0));
+        vec2 qb = clamp(q - cd, vec2(0.0), vec2(1.0));
+        raw = vec3(LGC_tex(qr).r, LGC_tex(q).g, LGC_tex(qb).b);
+    } else {
+        raw = LGC_tex(q).rgb;
+    }
     vec3 g = pq ? lg_in(raw, wn) : raw;
 
     // vibrancy, and nothing behind the glass brighter than white
@@ -633,6 +891,16 @@ vec4 hook() {
     bool panel = kind > 1.5;
     g = mix(g_dark, g_milky, min(kind, 1.0));
 
+    // 2026-12-26: 自动压暗底色：用时间平滑后的模糊底板平均亮度/峰值判断画面亮不亮，
+    // 越亮把玻璃体压得越深，保证白色文字可读；暗画面不压。HDR/PQ 下同样以 lg_white 为锚点。
+    float dim_amt = 0.0;
+    if (lg_autodim == 1) {
+        vec4 acc = LG_ACC_S_tex(clamp(p / HOOKED_size, vec2(0.0), vec2(1.0)));
+        float drive = clamp(max(mix(acc.r, acc.g, 0.55), acc.r * 1.15), 0.0, 1.0);
+        dim_amt = smoothstep(0.08, 0.85, drive);
+        g *= 1.0 - 0.38 * dim_amt;
+    }
+
     // sheen: lit from above, the top of every surface is glossier than its foot, so even a
     // flat picture behind it gets a curved, polished look
     // Panels (menus) take no gradient at all (2026-12-22): the whole panel keeps the even
@@ -658,11 +926,25 @@ vec4 hook() {
     float line = exp(-pow((d + hw) / hw, 2.0));
     g += alpha * lg_lens * lit * (1.05 * line + 0.10 * e * e * e);
 
+    // 2026-12-26: liquid 风格额外的边缘/四角高光（法线越靠近对角线 = 圆角处越亮）
+    if (liq) {
+        float corner = clamp(min(abs(n.x), abs(n.y)) * 1.7, 0.0, 1.0);
+        corner *= corner;
+        float rim = e * e;
+        g += alpha * lg_lens * (0.30 * rim * rim * (0.35 + 0.65 * max(f, 0.0))
+            + 0.20 * corner * e * (0.4 + 0.6 * lit)
+            + 0.18 * line * line);
+    }
+
     // Panels (menus) let the picture itself through: this share of the unblurred picture stays
     // visible over the blurred, darkened glass, so a large menu reads as transparent glass
     // rather than a sheet, while its rim and sheen stay at full strength
     // (2026-12-22: started at a quarter, raised to 0.45 at the user's request: more see-through)
     float m = clamp(0.5 - d, 0.0, 1.0) * lg_strength * alpha * (panel ? 0.55 : 1.0);
+    // liquid 风格：底板（含高光线）不超过参考白（= OSD 白字锚点），避免底板比白字亮
+    if (liq) g = min(g, vec3(1.0));
+    // 自动压暗开启时：亮画面下把整块底板（含高光线）压在白字亮度以下，避免底板比白字亮
+    if (lg_autodim == 1) g = min(g, vec3(mix(1.0, 0.82, dim_amt)));
     vec3 outc = pq ? lg_out(g, wn) : g;
     return vec4(mix(c.rgb, outc, m), c.a);
 }

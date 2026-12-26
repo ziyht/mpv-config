@@ -123,6 +123,9 @@ defaults = {
 	color = '',
 	opacity = '',
 	animation_duration = 100,
+	-- 2026-12-26: 液态玻璃风格（classic = 现有外观；liquid = 边缘折射/色散/高光 + 相邻底板融合）与自动压暗底色
+	['glass-style'] = 'classic',
+	['glass-auto-dim'] = 'auto', -- auto = 跟随风格（liquid 开、classic 关）；yes / no
 	refine = '',
 	flash_duration = 1000,
 	proximity_in = 40,
@@ -167,6 +170,33 @@ function handle_options(changed_options)
 end
 opt.read_options(options, 'ui_glass', handle_options)
 -- Normalize values
+-- 2026-12-26: 玻璃风格设置（运行态持久化到 script-opts/ui_glass.state，覆盖 conf 默认值；conf 只放默认值）
+local function normalize_glass_style(v) return v == 'liquid' and 'liquid' or 'classic' end
+local function normalize_glass_auto_dim(v)
+	return (v == 'yes' or v == 'no') and v or 'auto'
+end
+options['glass-style'] = normalize_glass_style(options['glass-style'])
+options['glass-auto-dim'] = normalize_glass_auto_dim(options['glass-auto-dim'])
+local GLASS_STATE_PATH = mp.command_native({'expand-path', '~~/script-opts/ui_glass.state'})
+local glass_settings = {style = options['glass-style'], auto_dim = options['glass-auto-dim']}
+do
+	local f = io.open(GLASS_STATE_PATH, 'r')
+	if f then
+		for line in f:lines() do
+			local k, v = line:match('^%s*([%w_]+)%s*=%s*(.-)%s*$')
+			if k == 'glass_style' then glass_settings.style = normalize_glass_style(v)
+			elseif k == 'glass_auto_dim' then glass_settings.auto_dim = normalize_glass_auto_dim(v) end
+		end
+		f:close()
+	end
+end
+local function save_glass_state()
+	local f = io.open(GLASS_STATE_PATH, 'w')
+	if f then
+		f:write(string.format('glass_style=%s\nglass_auto_dim=%s\n', glass_settings.style, glass_settings.auto_dim))
+		f:close()
+	end
+end
 options.proximity_out = math.max(options.proximity_out, options.proximity_in + 1)
 if options.chapter_ranges:sub(1, 4) == '^op|' then options.chapter_ranges = defaults.chapter_ranges end
 if options.total_time and options.destination_time == 'playtime-remaining' then
@@ -402,6 +432,7 @@ function create_default_menu_items()
 				{title = t('Update ui_glass'), value = 'script-binding ui_glass/update'},
 			},
 		},
+		{title = '玻璃风格', items = get_glass_menu_items()},
 		{title = t('Quit'), value = 'quit'},
 	}
 end
@@ -502,6 +533,46 @@ require('lib/utils')
 require('lib/text')
 require('lib/ass')
 require('lib/menus')
+
+-- 2026-12-26: 玻璃风格（经典 / 液态玻璃）与自动压暗底色——右键菜单「玻璃风格」子菜单、脚本消息、状态持久化
+local GlassCfg = require('lib/glass')
+function get_glass_menu_items()
+	local style, auto_dim = glass_settings.style, glass_settings.auto_dim
+	return {
+		{title = '风格', items = {
+			{title = '经典', value = 'script-message-to ui_glass set-glass-style classic', active = style == 'classic'},
+			{title = '液态玻璃', value = 'script-message-to ui_glass set-glass-style liquid', active = style == 'liquid'},
+		}},
+		{title = '自动压暗底色', items = {
+			{title = '跟随风格', value = 'script-message-to ui_glass set-glass-auto-dim auto', active = auto_dim == 'auto'},
+			{title = '开', value = 'script-message-to ui_glass set-glass-auto-dim yes', active = auto_dim == 'yes'},
+			{title = '关', value = 'script-message-to ui_glass set-glass-auto-dim no', active = auto_dim == 'no'},
+		}},
+	}
+end
+local function apply_glass_settings()
+	GlassCfg.configure(glass_settings.style, glass_settings.auto_dim)
+	mp.set_property('user-data/ui_glass/glass/style', glass_settings.style)
+	mp.set_property('user-data/ui_glass/glass/auto_dim', glass_settings.auto_dim)
+	request_render()
+end
+local function set_glass_style(value)
+	local v = normalize_glass_style(value)
+	if v == glass_settings.style then return end
+	glass_settings.style = v
+	save_glass_state()
+	apply_glass_settings()
+end
+local function set_glass_auto_dim(value)
+	local v = normalize_glass_auto_dim(value)
+	if v == glass_settings.auto_dim then return end
+	glass_settings.auto_dim = v
+	save_glass_state()
+	apply_glass_settings()
+end
+mp.register_script_message('set-glass-style', set_glass_style)
+mp.register_script_message('set-glass-auto-dim', set_glass_auto_dim)
+apply_glass_settings()
 
 -- Determine path to ziggy
 do

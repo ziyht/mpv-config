@@ -695,6 +695,25 @@ do
 		end
 
 		menu_items = #main_menu.items > 0 and main_menu.items or create_default_menu_items()
+		-- 2026-12-26: 右键菜单加入（或刷新）「玻璃风格」子菜单（每次打开都重建，选中状态跟随当前设置）
+		if get_glass_menu_items then
+			local submenu = {title = '玻璃风格', items = get_glass_menu_items()}
+			local replaced = false
+			for i, item in ipairs(menu_items) do
+				if item.title == '玻璃风格' then
+					menu_items[i] = submenu
+					replaced = true
+					break
+				end
+			end
+			if not replaced then
+				local at = #menu_items + 1
+				for i, item in ipairs(menu_items) do
+					if item.value == 'quit' or item.title == t('Quit') or item.title == '退出' then at = i break end
+				end
+				table.insert(menu_items, at, submenu)
+			end
+		end
 		return menu_items
 	end
 end
